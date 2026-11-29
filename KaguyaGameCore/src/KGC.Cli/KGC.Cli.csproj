@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- CLI da Fase 0: somente 'doctor' (inofensivo) e 'plan' em modo dry-run sobre fixture sintética. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>KGC.Cli</RootNamespace>
+    <AssemblyName>kgc</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\KGC.Application\KGC.Application.csproj" />
+    <ProjectReference Include="..\KGC.Infrastructure\KGC.Infrastructure.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="System.CommandLine" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="KGC.IntegrationTests" />
+  </ItemGroup>
+</Project>

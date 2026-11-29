@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "minecraft-jurassicouto",
+  "displayName": "Minecraft — JurassiCouto (fixture)",
+  "mode": "Gamer",
+  "autoActivate": false,
+  "gameExecutablePath": "C:\\KGC-Fixture\\Minecraft\\runtime\\java-17\\bin\\javaw.exe",
+  "gamePriority": "AboveNormal",
+  "powerPlanGuid": null,
+  "allowedBackgroundActions": [
+    { "executablePath": "C:\\KGC-Fixture\\Navegador\\navegador.exe", "action": "BelowNormalPriority" },
+    { "executablePath": "C:\\KGC-Fixture\\Sync\\sincronizador.exe", "action": "EcoQoS" },
+    { "executablePath": "C:\\KGC-Fixture\\Updater\\atualizador.exe", "action": "EcoQoS" },
+    { "executablePath": "C:\\KGC-Fixture\\Discord\\Discord.exe", "action": "BelowNormalPriority" }
+  ],
+  "protectedApps": ["Discord", "OBS"],
+  "adaptiveActionsEnabled": false,
+  "allowAppClose": false,
+  "antiCheat": "None"
+}

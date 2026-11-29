@@ -1,0 +1,26 @@
+namespace KGC.ReviewPackager;
+
+/// <summary>REVIEW_MANIFEST.json (schemaVersion 1). Não contém o hash de si mesmo.</summary>
+public sealed record ReviewManifest(
+    int SchemaVersion,
+    string Phase,
+    string Revision,
+    string PackageName,
+    string ProjectVersion,
+    DateTimeOffset CreatedUtc,
+    string? Commit,
+    string? BaseCommit,
+    bool? WorkingTreeDirty,
+    IReadOnlyList<ManifestFile> Files,
+    TestSummary TestSummary,
+    IReadOnlyList<string> ExcludedCategories,
+    IReadOnlyList<Exclusion> Exclusions,
+    string Tool);
+
+public sealed record ManifestFile(string Path, long Size, string Sha256);
+
+/// <summary>
+/// Resumo de testes extraído de relatórios CTRF reais presentes nas evidências. Status: PASS, FAIL
+/// ou NOT_RUN (sem relatório). Source: arquivos de relatório usados.
+/// </summary>
+public sealed record TestSummary(string Status, int Total, int Passed, int Failed, int Skipped, int Other, IReadOnlyList<string> Source);

@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Integração sem tocar no Windows: CLI em processo com fixtures sintéticas e empacotador em diretórios temporários. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>KGC.IntegrationTests</RootNamespace>
+    <NoWarn>$(NoWarn);CA1707;CA1515;CA1861;CA2007</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\KGC.Cli\KGC.Cli.csproj" />
+    <ProjectReference Include="..\..\tools\KGC.ReviewPackager\KGC.ReviewPackager.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="..\fixtures\**\*.json" Link="fixtures\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

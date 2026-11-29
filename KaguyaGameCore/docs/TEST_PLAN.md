@@ -1,0 +1,58 @@
+# Plano de testes
+
+## Categorias (traits xUnit)
+
+| Trait `Category` | Onde | Executa por padrão? | Requisitos |
+|---|---|---|---|
+| `Unit` | `tests/KGC.UnitTests` | Sim | Nenhum |
+| `Safety` | subconjunto de `Unit` (política, zero mutação, arquitetura) | Sim | Nenhum |
+| `Integration` | `tests/KGC.IntegrationTests` | Sim | Sistema de arquivos temporário; `git` opcional (teste pula com motivo se ausente) |
+| `WindowsSmoke` | `tests/KGC.WindowsSmokeTests` (Fase 3) | **Nunca** pelos scripts | Windows real/VM, autorização explícita, processo descartável próprio |
+
+`scripts/test.*` sempre passa `--filter-not-trait Category=WindowsSmoke`. Smoke tests mutantes terão script próprio,
+opt-in, com confirmação e captura prévia de estado.
+
+## Runner
+
+xUnit v3 4.0.3 sobre Microsoft.Testing.Platform (`global.json` → `"test": { "runner": "Microsoft.Testing.Platform" }`,
+obrigatório no .NET 10 SDK com xUnit v3 4.x). Relatórios: CTRF JSON (`tests.ctrf.json`) e JUnit XML
+(`tests.junit.xml`) por módulo. **TRX não é produzido** nesta configuração (exigiria o pacote
+`Microsoft.Testing.Extensions.TrxReport`; não adicionado na Fase 0 — ver H-07). Nomes de relatório são fixos porque o
+padrão do xUnit inclui usuário e máquina no nome do arquivo.
+
+## Cobertura de risco da Fase 0
+
+| Risco (plano mestre §10) | Testes |
+|---|---|
+| Proteção de processos críticos/protegidos | `DefaultSafetyPolicyTests` (nomes, nome no caminho, categorias verificadas, KGC, sessão 0/outra, proprietário, elevação, acesso) |
+| Precedência proteção > veto > perfil | `ProtecaoDoSistema_TemPrecedenciaSobreVeto`, `VetoDoUsuario_TemPrecedenciaSobrePerfil`, `AplicativoPreservado_...` |
+| Identidade / PID reutilizado | `ProcessIdentityTests`, `PidReutilizado_IdentidadeDivergente_Negado`, `PidReutilizado_NaoTocaNoOutroProcesso` |
+| Nome não autoriza (`javaw.exe`) | `NomeIgualAoDoJogo_SemIdentidadeConfirmada_NaoConcedeNada`, CLI E2E (PID 5100 nunca alvo) |
+| Amostras ausentes ≠ zero | `TelemetrySampleTests` |
+| Transições de sessão | `SessionStateTransitionsTests` (fluxo nominal, transições inseguras, cancelamento, alcance de estado seguro) |
+| Planejamento dry-run | `DryRunActionPlannerTests`, `CliEndToEndTests` |
+| Zero mutação | `DryRunZeroMutationTests` (contagem no adaptador falso), `ArchitectureTests` (P/Invoke, portas mutantes, APIs proibidas, dependências) |
+| Configuração perigosa / importação | `GameProfileJsonReaderTests`, `FixtureProcessInventoryTests` |
+| Bits desconhecidos de EcoQoS | `PowerThrottlingStateTests`, `EcoQoS_ComEstadoLegivel_PreservaBitsDesconhecidos` |
+| Conflito / rollback repetido / alvo desaparecido | `FakeProcessSystemContractTests` (contrato do executor; real na Fase 3) |
+| Pacote de revisão íntegro e sem dados pessoais | `ReviewPackagerTests` |
+
+## Pendente por fase (resumo)
+
+- **Fase 1:** inventário real somente leitura em Windows (autorizado), processo encerrado durante leitura, acesso negado,
+  unidades/normalização de CPU por núcleo, perda de sensores.
+- **Fase 2 (simulado):** erro após intenção, falha após mutação antes de commit, crash no rollback, rollback repetido,
+  journal truncado/corrompido, falta de espaço, concorrência, alterações manuais, dois jogos, alvo desaparecido,
+  privilégio insuficiente, desligamento, consentimento expirado, histerese/cooldown.
+- **Fase 3 (Windows/VM autorizado):** processo descartável próprio — ler/aplicar/restaurar prioridade e EcoQoS; sem admin;
+  kill do motor; reinício; logout; sleep/resume; pasta sem permissão; plano de energia só com autorização separada.
+- IPC com caller não autorizado quando existir IPC.
+
+## O que NÃO foi executado na Fase 0
+
+| Item | Motivo |
+|---|---|
+| Qualquer teste em Windows | Ambiente de desenvolvimento é contêiner Linux em nuvem (ADR 0008) |
+| Scripts `.ps1` | PowerShell não disponível no ambiente; não instalado sem autorização |
+| Junctions NTFS no empacotador | Sem Windows; links simbólicos testados apenas em Linux |
+| Cobertura de código | Ferramenta não instalada; cobertura é auxiliar (§10) |

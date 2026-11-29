@@ -1,0 +1,13 @@
+<Project>
+  <!-- Gerenciamento central de versões (CPM). Toda dependência nova exige registro em docs/DEPENDENCIES.md. -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <CentralPackageTransitivePinningEnabled>false</CentralPackageTransitivePinningEnabled>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Produto -->
+    <PackageVersion Include="System.CommandLine" Version="2.0.15" />
+    <!-- Testes (não distribuídos) -->
+    <PackageVersion Include="xunit.v3" Version="4.0.3" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Ferramenta de desenvolvimento (NÃO distribuída com o produto): gera o pacote de revisão para a
+    auditoria da Kaguya (seção 13 do plano mestre). Ver docs/adr/0009-empacotador-de-revisao.md.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>KGC.ReviewPackager</RootNamespace>
+    <AssemblyName>KGC.ReviewPackager</AssemblyName>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="System.CommandLine" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="KGC.IntegrationTests" />
+  </ItemGroup>
+</Project>

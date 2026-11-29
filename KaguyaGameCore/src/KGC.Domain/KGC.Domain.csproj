@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Domínio puro: sem I/O, sem P/Invoke, sem dependências externas. -->
+  <PropertyGroup>
+    <RootNamespace>KGC.Domain</RootNamespace>
+    <AssemblyName>KGC.Domain</AssemblyName>
+  </PropertyGroup>
+</Project>

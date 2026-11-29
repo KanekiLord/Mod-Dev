@@ -1,0 +1,20 @@
+# Build
+bin/
+obj/
+*.user
+*.suo
+.vs/
+.vscode/
+.idea/
+TestResults/
+*.trx
+coverage*/
+
+# Resultados locais (nunca versionar)
+artifacts/
+
+# Dados que jamais devem entrar no repositório
+*.log
+*.dmp
+*.journal
+*.zip

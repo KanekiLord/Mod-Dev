@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>KGC.UnitTests</RootNamespace>
+    <!-- Testes: regras de nomenclatura/API pública não se aplicam; XML habilitado só para IDE0005 no build. -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CA1707;CA1515;CA1861;CA2007</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\KGC.Domain\KGC.Domain.csproj" />
+    <ProjectReference Include="..\..\src\KGC.Application\KGC.Application.csproj" />
+    <ProjectReference Include="..\..\src\KGC.Infrastructure\KGC.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\KGC.Cli\KGC.Cli.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="..\fixtures\**\*.json" Link="fixtures\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

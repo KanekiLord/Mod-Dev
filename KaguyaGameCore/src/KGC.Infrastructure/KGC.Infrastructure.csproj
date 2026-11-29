@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Implementações de portas sem acesso a APIs mutantes do Windows: relógio, leitura de arquivos JSON validados. -->
+  <PropertyGroup>
+    <RootNamespace>KGC.Infrastructure</RootNamespace>
+    <AssemblyName>KGC.Infrastructure</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\KGC.Application\KGC.Application.csproj" />
+  </ItemGroup>
+</Project>

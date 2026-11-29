@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Orquestração e contratos (portas). Depende apenas de KGC.Domain. Sem I/O direto, sem P/Invoke. -->
+  <PropertyGroup>
+    <RootNamespace>KGC.Application</RootNamespace>
+    <AssemblyName>KGC.Application</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\KGC.Domain\KGC.Domain.csproj" />
+  </ItemGroup>
+</Project>

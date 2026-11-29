@@ -1,0 +1,59 @@
+# Modelo de ameaças
+
+Versão: Fase 0. Metodologia: STRIDE por fronteira de confiança, com foco em **dano acidental** (o KGC alterar o
+sistema errado) tanto quanto em adversários. Revisar a cada fase que adicione fronteira nova.
+
+## Ativos
+
+1. Estabilidade e segurança do Windows do usuário (processos críticos, segurança, energia, drivers).
+2. Estado de trabalho do usuário em aplicativos (documentos, sessões, downloads).
+3. Saves, mundos e instâncias de jogos (Minecraft/JurassiCouto).
+4. Dados pessoais: nome de usuário, caminhos, linha de comando (tokens de launcher), identificadores de hardware.
+5. Integridade do journal de recuperação.
+6. Confiança nas medições (não vender ganho fictício).
+
+## Fronteiras de confiança
+
+| # | Fronteira | Existe na Fase 0? |
+|---|---|---|
+| F1 | Arquivos de entrada (perfis, fixtures, futuros imports) → KGC | Sim |
+| F2 | KGC → APIs do Windows (leitura) | Não (Fase 1) |
+| F3 | KGC → APIs do Windows (mutação) | Não (Fase 3) |
+| F4 | Journal/dados locais em disco ↔ KGC/Recovery | Não (Fase 2) |
+| F5 | IPC entre UI/CLI/Agent/Recovery | Não (Fase 3+) |
+| F6 | Evidências/pacote de revisão → terceiros (Kaguya) | Sim |
+| F7 | Dependências NuGet → build | Sim |
+| F8 | Broker elevado (se um dia for necessário) | Não; só com ADR e necessidade comprovada |
+
+## Ameaças e mitigações
+
+| ID | STRIDE | Ameaça | Mitigação | Estado |
+|---|---|---|---|---|
+| T01 | Tampering | Perfil importado autoriza ação perigosa (High/RealTime, alvo protegido, script) | Leitor estrito: schema versionado, campos desconhecidos rejeitados, enum só texto, High/RealTime rejeitados, alvos protegidos rejeitados, sem campo de script; importação não concede privilégio; política reavalia | Fase 0 ✔ (testado) |
+| T02 | Spoofing | Processo malicioso ou comum se passa por jogo pelo nome | Autorização só por instância confirmada (caminho cadastrado) e caminho exato; nome só nega | Fase 0 ✔ (testado) |
+| T03 | Spoofing | PID reutilizado entre observação e ação | Identidade PID + criação + caminho; reverificação no handle antes de agir | Fase 0: contrato e testes ✔; verificação em handle: Fase 3 |
+| T04 | Elevation | Processo crítico disfarçado com nome inofensivo | Nome protegido também no arquivo do caminho; categoria verificada tem precedência; sessão/proprietário/elevação | Fase 0 ✔; verificação real de categoria: Fase 1 |
+| T05 | DoS | Arquivo de entrada gigante ou profundamente aninhado | Limites de tamanho (perfil 256 KiB, fixture 2 MiB), profundidade 16, máx. 4096 processos, timeouts de regex | Fase 0 ✔ |
+| T06 | Tampering | Path traversal / caminhos de dispositivo em perfis | `WindowsPath` rejeita relativos, `..`, `\\?\`, `\\.\`, ADS, curingas | Fase 0 ✔ |
+| T07 | Info disclosure | Linha de comando com access token do launcher gravada em log/export | Linha de comando nunca armazenada; fixtures rejeitam campo `commandLine`; redação obrigatória na Fase 7 | Fase 0 parcial ✔ |
+| T08 | Info disclosure | Pacote de revisão vaza caminhos, usuário, máquina, e-mail, segredos | Empacotador: allowlist, sanitização de evidências, bloqueio de nomes de arquivo com dados pessoais, varredura de segredos (bloqueia), bloqueio de material criptográfico, fontes com dado pessoal bloqueiam | Fase 0 ✔ (testado) |
+| T09 | Tampering | Link simbólico/junction no projeto leva o empacotador a copiar dados de fora | Reparse points nunca seguidos e reportados | Fase 0 ✔ (testado em Linux; Windows NOT_RUN) |
+| T10 | Repudiation | Revisão entregue é sobrescrita | Empacotador recusa ZIP existente; manifesto com commit e `workingTreeDirty` | Fase 0 ✔ |
+| T11 | Tampering | ZIP corrompido ou alterado em trânsito | SHA-256 externo + manifesto por arquivo + verificação pós-escrita | Fase 0 ✔ |
+| T12 | Tampering (supply chain) | Pacote NuGet trocado/comprometido | Fonte única nuget.org com source mapping, versões fixas, lock files, restore travado nos scripts | Fase 0 ✔ |
+| T13 | Tampering | Journal corrompido leva a "restaurar" estado errado | Schema versionado, checksum, bloqueio e preservação de evidência, sem adivinhação | Fase 2 |
+| T14 | DoS | KGC mutou e travou/crashou sem restaurar | Intenção antes de mutar, Recovery independente, heartbeat, reconciliação | Fase 2–3 |
+| T15 | Tampering | Usuário altera manualmente após KGC; rollback sobrescreve | Compare-and-restore; conflito preserva estado novo | Contrato no adaptador falso ✔; real: Fase 3 |
+| T16 | Elevation | IPC permite outro usuário/processo comandar ações | Named pipes com ACL restrita, identidade da sessão, protocolo versionado, tamanho limitado, sem endpoint de rede | Fase 3+ |
+| T17 | Elevation | Broker elevado vira execução arbitrária | Lista fechada de operações, validação de caller/argumentos, nunca PowerShell arbitrário; só com ADR | Não planejado |
+| T18 | — | Anti-cheat interpreta ação como adulteração | Anti-cheat `Unknown` por padrão bloqueia ações no jogo; sem injeção/hooks | Fase 0 ✔ |
+| T19 | — | Medição enganosa (ganho fictício) | Protocolo A/B, sintético rotulado, N/D honesto, inconclusivo quando ruído > efeito | Fase 4/6 |
+| T20 | Info disclosure | `doctor` vaza identificadores | `doctor` não coleta usuário, máquina, caminhos, variáveis de ambiente nem processos (testado) | Fase 0 ✔ |
+
+## Riscos residuais conhecidos (Fase 0)
+
+- O catálogo de nomes protegidos é parcial por definição; a defesa principal (categoria verificada) só existe na Fase 1.
+- A sanitização de evidências é baseada em valores conhecidos (raiz, home, usuário, máquina, e-mail). Conteúdo
+  pessoal em formato não previsto pode passar; por isso as evidências devem ser revisadas antes do envio.
+- Varredura de segredos cobre formatos de alta confiança; não é um scanner completo.
+- Scripts PowerShell e o comportamento do empacotador no NTFS (junctions) não foram executados em Windows.

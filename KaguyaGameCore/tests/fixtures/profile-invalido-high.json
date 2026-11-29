@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "perfil-perigoso",
+  "displayName": "Perfil inválido (fixture)",
+  "mode": "Gamer",
+  "autoActivate": true,
+  "gameExecutablePath": "C:\\KGC-Fixture\\Jogo\\jogo.exe",
+  "gamePriority": "High",
+  "powerPlanGuid": null,
+  "allowedBackgroundActions": [
+    { "executablePath": "C:\\Windows\\System32\\lsass.exe", "action": "BelowNormalPriority" }
+  ],
+  "protectedApps": [],
+  "adaptiveActionsEnabled": false,
+  "allowAppClose": false,
+  "antiCheat": "None"
+}

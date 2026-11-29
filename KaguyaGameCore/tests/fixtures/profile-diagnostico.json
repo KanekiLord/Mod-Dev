@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "minecraft-diagnostico",
+  "displayName": "Minecraft — somente diagnóstico (fixture)",
+  "mode": "Diagnostico",
+  "autoActivate": false,
+  "gameExecutablePath": "C:\\KGC-Fixture\\Minecraft\\runtime\\java-17\\bin\\javaw.exe",
+  "gamePriority": "AboveNormal",
+  "powerPlanGuid": null,
+  "allowedBackgroundActions": [
+    { "executablePath": "C:\\KGC-Fixture\\Navegador\\navegador.exe", "action": "BelowNormalPriority" }
+  ],
+  "protectedApps": [],
+  "adaptiveActionsEnabled": false,
+  "allowAppClose": false,
+  "antiCheat": "None"
+}
