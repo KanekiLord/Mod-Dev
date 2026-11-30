@@ -33,32 +33,51 @@ public sealed class DryRunActionPlannerTests
         });
     }
 
-    [Fact]
-    public void JogoNaoCadastrado_NenhumaAcaoNoJogo()
-    {
-        var plan = Plan(TestData.Profile(ProfileMode.Leve, gamePath: null), TestData.Game());
+    public static TheoryData<string> SemSessaoConfirmada() => ["nao-cadastrado", "parado", "ambiguo"];
 
-        Assert.Equal(GameDetectionStatus.NotRegistered, plan.Detection.Status);
-        Assert.Empty(plan.Actions);
+    private static ActionPlan PlanSemSessao(string caso)
+    {
+        var sync = TestData.Proc(7100, "sincronizador.exe", TestData.SyncPath, throttling: new PowerThrottlingState(0, 0));
+        return caso switch
+        {
+            "nao-cadastrado" => Plan(TestData.Profile(gamePath: null), TestData.Game(), TestData.Browser(), sync),
+            "parado" => Plan(TestData.Profile(), TestData.Browser(), sync),
+            _ => Plan(TestData.Profile(), TestData.Game(), TestData.Proc(5001, "jogo.exe", TestData.GamePath), TestData.Browser(), sync),
+        };
     }
 
-    [Fact]
-    public void JogoNaoEmExecucao_NenhumaAcaoNoJogo()
+    [Theory]
+    [MemberData(nameof(SemSessaoConfirmada))]
+    public void SemSessaoConfirmada_ZeroAcoesElegiveis_SomenteSugestoesInformativas(string caso)
     {
-        var plan = Plan(TestData.Profile(ProfileMode.Leve, rules: []), TestData.Browser());
+        var plan = PlanSemSessao(caso);
 
-        Assert.Equal(GameDetectionStatus.NotRunning, plan.Detection.Status);
-        Assert.Empty(plan.Actions);
-    }
-
-    [Fact]
-    public void DuasInstanciasDoJogo_Ambiguo_NenhumaAcaoNoJogo()
-    {
-        var plan = Plan(TestData.Profile(ProfileMode.Leve), TestData.Game(), TestData.Proc(5001, "jogo.exe", TestData.GamePath));
-
-        Assert.Equal(GameDetectionStatus.Ambiguous, plan.Detection.Status);
+        Assert.False(plan.SessionConfirmed);
         Assert.Null(plan.Detection.Game);
-        Assert.Empty(plan.Actions);
+        Assert.DoesNotContain(plan.Actions, a => a.Disposition == PlanDisposition.EligibleAfterConsent);
+        Assert.Equal(2, plan.Actions.Count(a => a.Disposition == PlanDisposition.InformationalOnly));
+        Assert.All(plan.Actions, a => Assert.Equal(PlanDisposition.InformationalOnly, a.Disposition));
+        Assert.Contains(plan.Notes, n => n.Contains("sugestões informativas", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void SessaoConfirmada_MantemRotaDasRegrasPermitidas()
+    {
+        var sync = TestData.Proc(7100, "sincronizador.exe", TestData.SyncPath, throttling: new PowerThrottlingState(0, 0));
+
+        var plan = Plan(TestData.Profile(), TestData.Game(), TestData.Browser(), sync);
+
+        Assert.True(plan.SessionConfirmed);
+        Assert.Equal(3, plan.Actions.Count(a => a.Disposition == PlanDisposition.EligibleAfterConsent));
+        Assert.DoesNotContain(plan.Actions, a => a.Disposition == PlanDisposition.InformationalOnly);
+    }
+
+    [Fact]
+    public void JogoNaoCadastrado_StatusDeteccao()
+    {
+        Assert.Equal(GameDetectionStatus.NotRegistered, PlanSemSessao("nao-cadastrado").Detection.Status);
+        Assert.Equal(GameDetectionStatus.NotRunning, PlanSemSessao("parado").Detection.Status);
+        Assert.Equal(GameDetectionStatus.Ambiguous, PlanSemSessao("ambiguo").Detection.Status);
     }
 
     [Fact]
@@ -96,7 +115,7 @@ public sealed class DryRunActionPlannerTests
     [Fact]
     public void SegundoPlanoNormal_PropoeBelowNormal()
     {
-        var plan = Plan(TestData.Profile(), TestData.Browser());
+        var plan = Plan(TestData.Profile(gamePriority: PriorityClass.Normal), TestData.Game(), TestData.Browser());
 
         var action = Assert.Single(plan.Actions);
         Assert.Equal(new PriorityState(PriorityClass.BelowNormal), action.Proposal.DesiredState);
@@ -110,7 +129,7 @@ public sealed class DryRunActionPlannerTests
     [InlineData(PriorityClass.Idle, PlanDisposition.SkippedByPlanner)]
     public void SegundoPlanoForaDeNormal_NaoSobrescreve(PriorityClass current, PlanDisposition expected)
     {
-        var plan = Plan(TestData.Profile(), TestData.Browser(current));
+        var plan = Plan(TestData.Profile(gamePriority: PriorityClass.Normal), TestData.Game(), TestData.Browser(current));
 
         Assert.Equal(expected, Assert.Single(plan.Actions).Disposition);
     }
@@ -120,7 +139,7 @@ public sealed class DryRunActionPlannerTests
     {
         var sync = TestData.Proc(7100, "sincronizador.exe", TestData.SyncPath, throttling: new PowerThrottlingState(0x4, 0x4));
 
-        var action = Assert.Single(Plan(TestData.Profile(), sync).Actions);
+        var action = Assert.Single(Plan(TestData.Profile(gamePriority: PriorityClass.Normal), TestData.Game(), sync).Actions);
 
         Assert.Equal(PlanDisposition.EligibleAfterConsent, action.Disposition);
         Assert.Equal(new PowerThrottlingState(0x5, 0x5), action.Proposal.DesiredState);
@@ -131,7 +150,7 @@ public sealed class DryRunActionPlannerTests
     {
         var sync = TestData.Proc(7100, "sincronizador.exe", TestData.SyncPath, throttling: null);
 
-        Assert.Equal(PlanDisposition.SkippedByPlanner, Assert.Single(Plan(TestData.Profile(), sync).Actions).Disposition);
+        Assert.Equal(PlanDisposition.SkippedByPlanner, Assert.Single(Plan(TestData.Profile(gamePriority: PriorityClass.Normal), TestData.Game(), sync).Actions).Disposition);
     }
 
     [Fact]
@@ -164,7 +183,7 @@ public sealed class DryRunActionPlannerTests
         var discordPath = @"C:\KGC-Fixture\Discord\Discord.exe";
         var profile = TestData.Profile(rules: [new BackgroundActionRule(WindowsPath.Parse(discordPath), BackgroundAction.BelowNormalPriority)]);
 
-        var action = Assert.Single(Plan(profile, TestData.Proc(6000, "Discord.exe", discordPath)).Actions);
+        var action = Assert.Single(Plan(profile with { GamePriority = PriorityClass.Normal }, TestData.Game(), TestData.Proc(6000, "Discord.exe", discordPath)).Actions);
 
         Assert.Equal(PlanDisposition.BlockedByPolicy, action.Disposition);
         Assert.Equal(DenialReason.PreservedApp, action.Decision!.Reason);

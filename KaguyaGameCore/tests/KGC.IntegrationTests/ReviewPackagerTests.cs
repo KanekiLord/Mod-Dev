@@ -23,7 +23,7 @@ public sealed class ReviewPackagerTests : IDisposable
         Root = Path.Combine(_work, "KaguyaGameCore");
         Evidence = Path.Combine(_work, "evidence");
         Output = Path.Combine(_work, "out");
-        Summary = Path.Combine(_work, "REVIEW_SUMMARY.md");
+        Summary = Path.Combine(Root, "docs", "reviews", "Fase_00_Rev_01", "REVIEW_SUMMARY.md");
 
         foreach (var file in new[] { "KaguyaGameCore.sln", "global.json", "Directory.Packages.props", "CLAUDE.md", "README.md", ".gitignore" })
         {

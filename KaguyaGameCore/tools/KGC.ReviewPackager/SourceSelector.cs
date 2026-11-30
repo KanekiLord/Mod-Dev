@@ -33,6 +33,12 @@ public static class SourceSelector
         ".zip", ".7z", ".rar", ".gz", ".user", ".suo", ".dmp", ".mdmp", ".log", ".trx", ".exe", ".dll", ".pdb", ".nupkg", ".journal",
     };
 
+    /// <summary>Imagens só entram por seleção e prévia explícitas com controle de metadados (não implementado): excluídas.</summary>
+    internal static readonly HashSet<string> ImageExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".tif", ".tiff", ".ico", ".heic",
+    };
+
     /// <summary>Extensões que indicam material criptográfico: a geração falha em vez de excluir em silêncio.</summary>
     private static readonly HashSet<string> SecretExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -45,6 +51,12 @@ public static class SourceSelector
         var files = new List<SelectedFile>();
         var exclusions = new List<Exclusion>();
         var errors = new List<string>();
+
+        if (IsReparsePoint(new DirectoryInfo(root)))
+        {
+            errors.Add("a raiz do projeto é link simbólico/junction/reparse point");
+            return (files, exclusions, errors);
+        }
 
         foreach (var name in AllowedRootFiles)
         {
@@ -146,6 +158,12 @@ public static class SourceSelector
             return;
         }
 
+        if (ImageExtensions.Contains(file.Extension))
+        {
+            exclusions.Add(new Exclusion(relative, "imagem não selecionada (seleção explícita e controle de metadados não implementados)"));
+            return;
+        }
+
         if (file.Length > maxFileBytes)
         {
             errors.Add($"arquivo maior que {maxFileBytes} bytes: {relative}");
@@ -153,6 +171,32 @@ public static class SourceSelector
         }
 
         files.Add(new SelectedFile(relative, file.FullName, file.Length));
+    }
+
+    /// <summary>
+    /// Verdadeiro se um caminho relativo (separador '/') pertence à allowlist e não cai em nenhuma regra de exclusão.
+    /// Usado para validar nomes vindos do git (diff e lista de alterações).
+    /// </summary>
+    public static bool IsAllowedRelativePath(string relative)
+    {
+        if (string.IsNullOrWhiteSpace(relative) || relative.Contains('\\', StringComparison.Ordinal) || Path.IsPathRooted(relative))
+        {
+            return false;
+        }
+
+        var segments = relative.Split('/');
+        if (segments.Any(s => s.Length == 0 || s is "." or ".." || ExcludedDirectoryNames.Contains(s)))
+        {
+            return false;
+        }
+
+        var extension = Path.GetExtension(relative);
+        if (ExcludedExtensions.Contains(extension) || SecretExtensions.Contains(extension) || ImageExtensions.Contains(extension))
+        {
+            return false;
+        }
+
+        return segments.Length == 1 ? AllowedRootFiles.Contains(relative) : AllowedDirectories.Contains(segments[0]);
     }
 
     internal static bool IsReparsePoint(FileSystemInfo info) =>

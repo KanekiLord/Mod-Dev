@@ -21,7 +21,7 @@ internal static class PlanCommand
         var dryRun = new Option<bool>("--dry-run") { Description = "Obrigatório: apenas planeja, nunca executa." };
         var snapshot = new Option<FileInfo>("--snapshot") { Description = "Instantâneo sintético de processos (JSON, schemaVersion 1).", Required = true };
         var profile = new Option<FileInfo>("--profile") { Description = "Perfil de jogo (JSON, schemaVersion 1).", Required = true };
-        var json = new Option<bool>("--json") { Description = "Saída em JSON (contrato estável, schemaVersion 1)." };
+        var json = new Option<bool>("--json") { Description = "Saída em JSON (contrato estável, schemaVersion 2)." };
 
         var command = new Command("plan", "Planeja ações para um perfil sem executá-las (dry-run).") { dryRun, snapshot, profile, json };
         command.SetAction(async (parseResult, cancellationToken) =>
@@ -78,6 +78,11 @@ internal static class PlanCommand
     {
         await w.WriteLineAsync($"PLANO (DRY-RUN) {o.PlanId}").ConfigureAwait(false);
         await w.WriteLineAsync($"Perfil: {o.ProfileId} | Modo: {o.Mode} | Jogo: {o.GameDetection}{(o.GamePid is { } pid ? $" (PID {pid})" : string.Empty)}").ConfigureAwait(false);
+        if (!o.SessionConfirmed)
+        {
+            await w.WriteLineAsync("SEM SESSÃO DE JOGO CONFIRMADA: somente diagnóstico e sugestões informativas.").ConfigureAwait(false);
+        }
+
         if (o.InputIsSynthetic)
         {
             await w.WriteLineAsync("ATENÇÃO: entrada sintética. Este plano não comprova comportamento real do Windows.").ConfigureAwait(false);
@@ -105,6 +110,6 @@ internal static class PlanCommand
         }
 
         var s = o.Summary;
-        await w.WriteLineAsync($"Resumo: {s.Total} propostas | elegíveis após consentimento: {s.EligibleAfterConsent} | bloqueadas: {s.BlockedByPolicy} | descartadas: {s.SkippedByPlanner} | sem mudança: {s.NoChangeNeeded} | executadas: {s.ActionsExecuted}").ConfigureAwait(false);
+        await w.WriteLineAsync($"Resumo: {s.Total} propostas | elegíveis após consentimento: {s.EligibleAfterConsent} | bloqueadas: {s.BlockedByPolicy} | descartadas: {s.SkippedByPlanner} | sem mudança: {s.NoChangeNeeded} | informativas: {s.InformationalOnly} | executadas: {s.ActionsExecuted}").ConfigureAwait(false);
     }
 }

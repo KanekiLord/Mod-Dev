@@ -9,10 +9,11 @@ Toda ADR da Fase 0 está **Proposta** até parecer da Kaguya e aprovação do pr
 | 0002 | Interface desktop WPF + MVVM (adiada para a Fase 5) | Proposto |
 | 0003 | Camadas, portas e contratos | Proposto |
 | 0004 | Política de segurança deny-by-default e precedência | Proposto |
-| 0005 | Journal transacional e recuperação | Proposto |
-| 0006 | Fronteiras de privilégio e IPC | Proposto |
+| 0005 | Journal transacional, reconciliação e coordenação de escrita (revisado Rev 02) | Proposto |
+| 0006 | Fronteiras de privilégio, IPC e alcance entre sessões (revisado Rev 02) | Proposto |
 | 0007 | Testes: xUnit v3 sobre Microsoft.Testing.Platform | Proposto |
 | 0008 | Desenvolvimento em Linux na nuvem e validação no Windows | Proposto |
-| 0009 | Empacotador de revisão em C# e scripts finos | Proposto |
+| 0009 | Empacotador de revisão em C# e scripts finos (revisado Rev 02) | Proposto |
 | 0010 | CLI com System.CommandLine | Proposto |
 | 0011 | Máquina de estados da sessão | Proposto |
+| 0012 | Somente ações reversíveis; fechamento como sugestão | Proposto |

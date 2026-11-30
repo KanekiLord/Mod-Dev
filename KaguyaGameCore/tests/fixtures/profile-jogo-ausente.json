@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "jogo-ausente",
+  "displayName": "Jogo cadastrado que não está em execução (fixture)",
+  "mode": "Gamer",
+  "autoActivate": false,
+  "gameExecutablePath": "C:\\KGC-Fixture\\JogoParado\\jogo.exe",
+  "gamePriority": "AboveNormal",
+  "powerPlanGuid": null,
+  "allowedBackgroundActions": [
+    { "executablePath": "C:\\KGC-Fixture\\Navegador\\navegador.exe", "action": "BelowNormalPriority" },
+    { "executablePath": "C:\\KGC-Fixture\\Sync\\sincronizador.exe", "action": "EcoQoS" }
+  ],
+  "protectedApps": [],
+  "adaptiveActionsEnabled": false,
+  "antiCheat": "None"
+}

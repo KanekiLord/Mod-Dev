@@ -1,14 +1,16 @@
 # Roadmap do Kaguya Game Core
 
-Fonte: plano mestre v1.0, seções 12 e 15. Cada fase termina com pacote `KGC_Fase_XX_Rev_YY.zip`, parecer da
-Kaguya e **autorização explícita do proprietário** antes de avançar. Nenhuma alteração real no Windows nas Fases 0–2.
+Fonte: Plano Mestre **v1.1** (`docs/spec/`), seções 12 e 15. Cada fase termina com pacote `KGC_Fase_XX_Rev_YY.zip`.
+O avanço exige **duas decisões distintas**: liberação técnica da entrega (parecer da Kaguya) e autorização do proprietário.
+Nenhuma alteração real no Windows nas Fases 0–2.
 
 ## Estado
 
-| Fase | Estado | Última revisão entregue |
-|---|---|---|
-| 0 — Fundação | **Aguardando auditoria** | Rev 01 |
-| 1–9 | Não autorizadas | — |
+| Fase | Estado técnico | Autorização do proprietário | Última revisão |
+|---|---|---|---|
+| 0 — Fundação | Rev 01 **REPROVADA** (2026-11-30); Rev 02 entregue, **aguardando revalidação técnica** | — | Rev 02 |
+| 1 — Diagnóstico | **Não iniciada**: bloqueada até a liberação técnica da Fase 00 Rev 02 | Concedida em 2026-11-30 (registrada no Plano Mestre v1.1) | — |
+| 2–9 | Não iniciadas | Não autorizadas | — |
 
 Legenda de status de tarefa: `[x]` feito e verificado neste ambiente · `[~]` feito, verificação real pendente
 (`NOT_RUN`) · `[ ]` pendente.
@@ -38,6 +40,19 @@ scripts de build/test/export, roadmap.
 | 0.13 | Scripts equivalentes PowerShell | [~] | `scripts/*.ps1` — NOT_RUN (sem Windows/PowerShell no ambiente) |
 | 0.14 | Empacotador de revisão verificado | [x] | `ReviewPackagerTests`, ZIP + `.sha256` |
 | 0.15 | Build/test no Windows de referência | [~] | NOT_RUN — ambiente da Fase 0 é Linux em nuvem (ADR 0008) |
+
+### Revisão 02 — correções da auditoria da Rev 01
+
+| Achado | Tarefa | Status | Evidência |
+|---|---|---|---|
+| KGC-001 (P1) | Privacidade em todos os canais do pacote (nomes, resumo, diff, lista de alterações, evidências, imagens, links, mensagens) | [x] | `ReviewPackagerAuditTests.Kgc001_*`, ADR 0009 |
+| KGC-002 (P2) | Redação estrutural XML/JSON, validação pós-redação, JUnit × CTRF | [x] | `Kgc002_*`, parser Python na evidência real |
+| KGC-003 (P1) | Classificação positiva, identidade estrita, estado tipado, transição exata de EcoQoS | [x] | `DefaultSafetyPolicyTests`, `ProcessIdentityTests`, ADR 0004 |
+| KGC-004 (P1) | Tabela de reconciliação, titularidade, ABA, janela, sufixo, capacidade, garantias por API | [x] design | ADR 0005 §§2–5, 7–9; testes REC-* exigidos antes do gate real |
+| KGC-005 (P1) | Matriz recurso/alcance/escritor/Recovery, referências, perfis conflitantes | [x] design | ADR 0005 §6, ADR 0006; testes CON-* exigidos antes do gate real |
+| KGC-006 (P1) | Somente ações reversíveis; fechamento como sugestão | [x] | ADR 0012, `SomenteAcoesReversiveisSaoRepresentaveis_KGC006` |
+| KGC-007 (P2) | Orçamento agregado na leitura, hash por stream, saída parcial, checksum reproduzível; orçamento de medição por recurso | [x] | `Kgc007_*`, `BENCHMARK_PLAN.md` |
+| KGC-008 (P2) | Zero ações elegíveis sem sessão confirmada; sugestões informativas | [x] | `SemSessaoConfirmada_*`, `Plan_DryRun_JogoAusente_*` |
 
 ---
 
@@ -79,10 +94,12 @@ alterações manuais posteriores (conflito), dois jogos (sessão compartilhada),
 
 **Depende de:** Fase 2. Exige **autorização separada** para qualquer teste real.
 **Escopo:** adaptadores de prioridade/EcoQoS (`SetPriorityClass`, `SetProcessInformation(ProcessPowerThrottling)` com
-leitura-modificação-escrita), plano de energia opcional (`PowerGetActiveScheme`/`PowerSetActiveScheme`), recovery
-independente (`KGC.Recovery`), testes reais em processo descartável próprio em VM.
-**Gate:** rollback/crash test no Windows, evidência de read-back, sem falhas críticas. Se não autorizado a testar:
-entregar com testes simulados e status bloqueado para validação real.
+leitura-modificação-escrita e snapshot obtido do mesmo handle da chamada), plano de energia opcional
+(`PowerGetActiveScheme`/`PowerSetActiveScheme`) **somente se D-02 e a prova de exclusão global forem aprovadas**, recovery
+independente (`KGC.Recovery`) com transferência pelo mutex de escritor, testes reais em processo descartável próprio em VM.
+**Gate:** testes REC-R1…R17, REC-CAP e CON-1…6 aprovados (simulados na Fase 2, reais na Fase 3), rollback/crash test no
+Windows, evidência de read-back, decisão D-01 registrada, sem falhas críticas. Se não autorizado a testar: entregar com
+testes simulados e status bloqueado para validação real.
 
 ## Fase 4 — Telemetria avançada (não autorizada)
 
@@ -96,7 +113,8 @@ WPF/MVVM (ADR 0002), tray, biblioteca, perfis, regras de múltiplos jogos, relat
 
 ## Fase 6 — Adaptação (não autorizada)
 
-Shadow mode, regras, histerese, cooldown, avaliação e rollback; memória/fechamento somente opt-in.
+Shadow mode, regras, histerese, cooldown, avaliação e rollback; ações reversíveis de memória somente por consentimento
+específico; fechamento de aplicativos **apenas como sugestão informativa** (ADR 0012).
 **Gate:** replay de fixtures, A/B e validação real, sem regressão.
 
 ## Fase 7 — Minecraft (não autorizada)
@@ -106,7 +124,8 @@ CurseForge/manual, JVM e logs redigidos, benchmark JurassiCouto, importação de
 
 ## Fase 8 — Extremo/Console (não autorizada)
 
-Integrações cooperativas específicas, biblioteca fullscreen, revisão de recursos experimentais.
+Integrações cooperativas **reversíveis** (pausa com retomada verificável), biblioteca fullscreen, revisão de recursos
+experimentais. Nenhum fechamento direto de aplicativo sem decisão expressa do proprietário (D-03).
 **Gate:** consentimentos e limites claros; não substituir Explorer.
 
 ## Fase 9 — Release (não autorizada)

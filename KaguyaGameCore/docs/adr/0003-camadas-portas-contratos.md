@@ -13,7 +13,7 @@ unidirecionais; Recovery executa rollback sem UI e sem motor adaptativo. §3.1 s
   `IActionExecutor`, `IRecoveryJournal`, `IPowerPlanAdapter`, `IClock`, `IConsentStore`), detector e planejador.
 - `KGC.Infrastructure`: implementações sem API mutante do Windows. `KGC.Platform.Windows`: P/Invoke (Fase 1+).
 - Testes de arquitetura protegem as regras (dependências, ausência de P/Invoke, de portas mutantes e de APIs proibidas).
-- Contratos: `ProcessIdentity` usa instante de criação UTC com precisão de 100 ns e `IsSameInstanceAs`; `TelemetrySample`
+- Contratos: `ProcessIdentity` usa instante de criação UTC com precisão de 100 ns, `IsSameInstanceAs` para correlação e `VerifyForAuthorization` para autorização (Rev 02, KGC-003); `TelemetrySample`
   tem um valor por métrica (H-15); `ActionState` é hierarquia fechada (`PriorityState`, `PowerThrottlingState`,
   `PowerPlanState`, `UnknownState`); estado desconhecido nunca é aplicável.
 - JSON de entrada é **estrito**: campos desconhecidos rejeitados, enums só como texto, sem comentários/vírgulas finais,

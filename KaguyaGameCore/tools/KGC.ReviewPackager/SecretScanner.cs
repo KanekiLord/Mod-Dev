@@ -17,7 +17,7 @@ public static partial class SecretScanner
         matchTimeoutMilliseconds: 2000)]
     private static partial Regex HighConfidence();
 
-    /// <summary>Retorna a descrição do primeiro achado (sem o valor do segredo), ou nulo.</summary>
+    /// <summary>Retorna a descrição do primeiro achado (sem nenhum trecho do valor), ou nulo.</summary>
     public static string? FindSecret(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
@@ -27,7 +27,8 @@ public static partial class SecretScanner
             return null;
         }
 
+        // Nunca ecoar nenhuma parte do valor (KGC-001): somente a posição.
         var line = 1 + text.AsSpan(0, match.Index).Count('\n');
-        return $"padrão de segredo na linha {line} (prefixo '{match.Value[..Math.Min(6, match.Value.Length)]}…')";
+        return $"padrão de segredo de alta confiança na linha {line}";
     }
 }

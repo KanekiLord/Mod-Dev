@@ -56,10 +56,11 @@ Regras verificadas por teste (`tests/KGC.UnitTests/Architecture/ArchitectureTest
 
 | Contrato | Tipo | Onde |
 |---|---|---|
-| `ProcessIdentity` | PID + instante de criação (UTC, 100 ns) + caminho normalizado + sessão + classe de proprietário | Domain/Processes |
+| `ProcessIdentity` | PID + instante de criação (UTC, 100 ns) + caminho normalizado + sessão + classe de proprietário; `IsSameInstanceAs` (correlação) × `VerifyForAuthorization` (autorização estrita) | Domain/Processes |
 | `ProcessSnapshot` | Observação somente leitura (acesso, elevação, prioridade, throttling, categoria verificada) | Domain/Processes |
 | `ActionProposal` | ID, alvo, justificativa, estado observado/desejado, escopo, risco, pré-condições, consentimento, elevação, rollback | Domain/Actions |
 | `ActionOutcome` / `ActionResult` | Applied, Skipped, Unsupported, Denied, Failed, Conflict, Restored, AlreadyRestored, TargetGone + código, instante, evidência, mensagem | Domain/Actions |
+| `ActionKind` | Somente ações reversíveis: SetProcessPriority, SetProcessEcoQoS, SetPowerPlan (ADR 0012) | Domain/Actions |
 | `TelemetrySample` | monotônico + UTC, origem, métrica, unidade, qualidade; indisponível ≠ zero | Domain/Telemetry |
 | `SessionState` + transições | Tabela formal (ADR 0011) | Domain/Sessions |
 | `GameProfile` | Perfil validado (schemaVersion 1) | Domain/Profiles |
@@ -79,8 +80,10 @@ kgc plan --dry-run --snapshot F --profile P
   → PlanDryRunUseCase(inventory, planner)   ← nenhuma porta mutante no construtor
       → ManualPathGameDetector           (somente caminho cadastrado; 2+ instâncias = ambíguo)
       → DryRunActionPlanner              (propõe; nunca sobrescreve estado não-Normal)
-          → DefaultSafetyPolicy.Evaluate (cada proposta, independente)
-  → saída texto/JSON (summary.actionsExecuted = 0)
+          ├─ sem sessão confirmada → regras viram InformationalOnly (zero elegíveis, sessionConfirmed=false) [KGC-008]
+          └─ com sessão confirmada → DefaultSafetyPolicy.Evaluate (cada proposta, independente; identidade estrita,
+                                     classificação positiva, estado tipado, transição exata) [KGC-003]
+  → saída texto/JSON schemaVersion 2 (summary.actionsExecuted = 0, summary.informationalOnly)
 ```
 
 ## Fluxo futuro de uma ação real (Fases 2–3, não implementado)
@@ -88,6 +91,14 @@ kgc plan --dry-run --snapshot F --profile P
 Validar permissão → abrir alvo e verificar identidade no handle → ler estado anterior → persistir intenção
 (`Prepared`) → revalidar política/consentimento/estado → executar → ler estado real → persistir resultado
 (`Applied`/`Skipped`/`Failed`/`Uncertain`). Rollback na ordem inversa, compare-and-restore. Ver `docs/SAFETY.md` e ADR 0005.
+
+## Coordenação de escrita (planejado, KGC-005)
+
+A matriz recurso × alcance × escritor × exclusão × Recovery está no ADR 0005 §6. Resumo: recursos de processo pertencem à
+sessão do Windows e usam um mutex de escritor por sessão (`Local\`); o plano de energia é global e fica desativado até
+prova de exclusão no alcance real; o Recovery assume somente ao receber o mutex abandonado; a restauração de um recurso
+compartilhado por dois jogos só ocorre na liberação da última referência; perfis conflitantes seguem "proteção vence,
+divergência não altera".
 
 ## Dados locais (planejado)
 

@@ -21,8 +21,7 @@ public sealed class GameProfileJsonReaderTests
           "powerPlanGuid": null,
           "allowedBackgroundActions": [],
           "protectedApps": ["Discord", "OBS"],
-          "adaptiveActionsEnabled": false,
-          "allowAppClose": false
+          "adaptiveActionsEnabled": false
         }
         """;
 
@@ -65,7 +64,6 @@ public sealed class GameProfileJsonReaderTests
     [InlineData("\"schemaVersion\": 1", "\"schemaVersion\": 2")]
     [InlineData("\"id\": \"minecraft-jurassicouto\"", "\"id\": \"../../etc\"")]
     [InlineData("\"mode\": \"Gamer\"", "\"mode\": \"Deus\"")]
-    [InlineData("\"allowAppClose\": false", "\"allowAppClose\": true")]
     [InlineData("\"powerPlanGuid\": null", "\"powerPlanGuid\": \"00000000-0000-0000-0000-000000000000\"")]
     [InlineData("\"gameExecutablePath\": \"C:\\\\KGC-Fixture\\\\Minecraft\\\\javaw.exe\"", "\"gameExecutablePath\": \"javaw.exe\"")]
     [InlineData("\"gameExecutablePath\": \"C:\\\\KGC-Fixture\\\\Minecraft\\\\javaw.exe\"", "\"gameExecutablePath\": \"C:\\\\Windows\\\\System32\\\\svchost.exe\"")]
@@ -79,6 +77,8 @@ public sealed class GameProfileJsonReaderTests
     [Theory]
     [InlineData("\"preLaunchScript\": \"C:\\\\x.ps1\",")]
     [InlineData("\"runAsAdmin\": true,")]
+    [InlineData("\"allowAppClose\": false,")] // KGC-006: fechamento não é ação do executor
+    [InlineData("\"allowAppClose\": true,")]
     [InlineData("// comentário\n")]
     public void CamposDesconhecidosEComentarios_SaoRejeitados(string injection)
     {

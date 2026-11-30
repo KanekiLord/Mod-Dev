@@ -31,6 +31,12 @@ public sealed record PackagerOptions
 
     public long MaxFileBytes { get; init; } = 5L * 1024 * 1024;
 
+    /// <summary>Limite agregado de entradas no pacote (fontes, evidências e arquivos gerados), aplicado na leitura.</summary>
+    public int MaxTotalFiles { get; init; } = 2000;
+
+    /// <summary>Limite agregado de bytes não compactados, aplicado na leitura (KGC-007).</summary>
+    public long MaxTotalBytes { get; init; } = 64L * 1024 * 1024;
+
     /// <summary>Instante de criação; injetável para testes.</summary>
     public DateTimeOffset CreatedUtc { get; init; } = DateTimeOffset.UtcNow;
 

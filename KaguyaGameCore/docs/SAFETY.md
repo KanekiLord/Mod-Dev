@@ -1,73 +1,91 @@
 # Segurança e reversibilidade
 
-Requisitos desta página são **bloqueadores de release** (plano mestre, seção 4). Estado de implementação indicado em cada item.
+Requisitos desta página são **bloqueadores de release** (Plano Mestre v1.1, §4). Estado de implementação em cada item.
+Revisado na Fase 00 Rev 02 (achados KGC-003, KGC-004, KGC-005, KGC-006, KGC-008).
 
 ## 1. Mutações que a versão atual pode fazer no sistema operacional
 
 **Nenhuma.** A Fase 0 não contém P/Invoke, não referencia `System.Diagnostics.Process`, registro ou serviços, e não
-implementa nenhuma porta mutante — verificado por `ArchitectureTests`. Arquivos gravados:
+implementa nenhuma porta mutante — verificado por `ArchitectureTests`. Arquivos gravados: `artifacts/` (ignorado pelo git),
+diretório temporário do sistema apenas durante testes (criado e removido pelo próprio teste), `bin/` e `obj/`.
+`kgc doctor` lê apenas informações do runtime; `kgc plan --dry-run` lê dois arquivos JSON informados pelo usuário.
 
-- `artifacts/` (scripts de build/teste/exportação), ignorado pelo git;
-- diretório temporário do sistema, apenas durante testes (criado e removido pelo próprio teste);
-- `bin/` e `obj/` (compilação).
+## 2. Ações reversíveis e sugestões (KGC-006, ADR 0012)
 
-`kgc doctor` lê apenas informações do runtime. `kgc plan --dry-run` lê dois arquivos JSON informados pelo usuário.
+O executor fica limitado a ações reversíveis. Fechar aplicativos **não é ação**: não existe tipo de ação, campo de perfil
+nem botão para isso; o KGC apenas sugere que o usuário feche um aplicativo por conta própria.
 
-## 2. Política de proteção (`DefaultSafetyPolicy`) — implementada na Fase 0
+| Ação | Classificação | Estado |
+|---|---|---|
+| Prioridade AboveNormal do jogo confirmado | Reversível (garantias do ADR 0005 §5) | Planejável em dry-run; execução real na Fase 3 após gate |
+| Prioridade BelowNormal em aplicativo autorizado | Reversível | Idem |
+| EcoQoS (somente o bit de execução) | Reversível | Idem |
+| Plano de energia existente | Reversível, recurso global | Desativado até prova de exclusão entre sessões (D-02) |
+| Fechar aplicativo | Irreversível | **Sugestão informativa** apenas |
+| Pausar sincronização/download | Depende de integração | Sugestão até integração documentada com retorno verificável |
 
-Negação por padrão. Ordem de avaliação = precedência do plano mestre:
+## 3. Política de proteção (`DefaultSafetyPolicy`) — implementada
 
-1. **Proteção do sistema** (não pode ser sobrescrita por nada):
-   alvo ausente; identidade divergente (PID reutilizado); componente do KGC (identidade, categoria ou nome);
-   categoria verificada protegida (CriticalSystem, SystemService, Security, Driver, AntiCheat, Accessibility, Input,
-   Audio, Network); nome protegido (catálogo não exaustivo, também aplicado ao nome do arquivo do caminho);
-   sessão 0 ou outra sessão; proprietário diferente do usuário atual (inclui desconhecido); processo elevado ou
-   com elevação indeterminada; acesso sem `PROCESS_SET_INFORMATION`; estado proibido (High, RealTime, Idle,
-   estado incompatível com a ação); ações não habilitadas (encerrar aplicativo).
-2. **Veto explícito do usuário** (nome normalizado ou caminho) e **lista de preservação** (Discord e OBS por padrão,
-   mais `protectedApps` do perfil).
-3. **Perfil do jogo**: modo Diagnóstico nega tudo; Leve só permite AboveNormal no jogo confirmado; Gamer+ permite
-   BelowNormal/EcoQoS somente em caminhos exatos autorizados; anti-cheat `Unknown` ou `Present` bloqueia ações no jogo;
-   estado anterior desconhecido bloqueia (não haveria como restaurar).
+Negação por padrão. Ordem de avaliação = precedência do plano mestre; o primeiro motivo de negação é reportado.
+
+1. **Proteção do sistema** (não pode ser sobrescrita):
+   alvo ausente · **identidade estrita** (PID, criação, caminho presente e igual, mesma sessão, dono conhecido e igual;
+   `RequiredAttributeMissing`, `IdentityMismatch`, `IdentityContextMismatch`) · componente do KGC · categoria verificada
+   protegida · nome protegido (imagem e arquivo do caminho) · **categoria sem verificação positiva** (`CategoryNotVerified`:
+   só `UserApplication` é elegível) · sessão 0 ou outra sessão · dono diferente do usuário atual · elevado ou elevação
+   indeterminada · acesso sem `PROCESS_SET_INFORMATION` · **estado anterior desconhecido ou diferente do snapshot tipado**
+   (`PreviousStateUnknown`, `ObservedStateMismatch`) · estado proibido (High, RealTime, Idle, tipo incompatível) ·
+   **transição não autorizada** (EcoQoS que altere qualquer bit além do de execução, ou transição nula).
+2. **Veto do usuário** (nome normalizado ou caminho) e **preservação** (Discord e OBS por padrão + `protectedApps`).
+3. **Perfil e sessão:** Diagnóstico nega tudo; Leve permite somente Normal → AboveNormal no jogo confirmado;
+   Gamer+ permite Normal → BelowNormal e EcoQoS em caminhos exatos autorizados **somente com jogo confirmado**
+   (`NoConfirmedSession`); anti-cheat `Unknown`/`Present` bloqueia ações no jogo.
 4. Regras globais e heurísticas: ainda não existem (Fases 5–6).
 
-Princípios:
+Princípios: nomes só negam; autorização = identidade estrita + caminho exato + classificação positiva + estado tipado;
+permissão da política nunca dispensa consentimento; a política é reavaliada imediatamente antes de cada execução real, com
+o snapshot obtido **do mesmo handle** que fará a chamada (contrato para o adaptador da Fase 3).
 
-- **Nomes só negam.** Um `javaw.exe` qualquer não é o Minecraft; um executável chamado "jogo.exe" não ganha nada.
-- **Autorização = identidade + caminho exato.** O jogo precisa ser a instância confirmada pelo detector; segundo plano
-  precisa de regra por caminho absoluto com a ação exata.
-- Permissão da política **nunca dispensa consentimento** (`RequiresConsent = true` sempre).
-- A política deve ser **reavaliada imediatamente antes de cada execução real** (Fase 2+).
+## 4. Sessão confirmada (KGC-008)
 
-## 3. Proibições da primeira versão (seção 4.1)
+Sem cadastro, com o jogo parado ou com várias instâncias do mesmo executável (ambíguo), o planejador não produz nenhuma
+proposta elegível: as regras de segundo plano aparecem como `InformationalOnly` e o plano declara `sessionConfirmed: false`.
+
+## 5. Proibições da primeira versão (§4.1)
 
 Prioridade RealTime/High automática; desativar Defender/VBS/HVCI/Firewall/UAC/Windows Update; desabilitar serviços em
 massa; pagefile; `EmptyWorkingSet`; purge de standby list; bcdedit/HPET/timers; mitigação de segurança; injeção de DLL;
-hooks em jogo; suspensão forçada; encerrar árvore de processos; overclock/undervolt; tweaks de registro não documentados;
-drivers; ajustes globais permanentes; interferir em anti-cheat; comandos destrutivos como teste na máquina do proprietário.
-Afinidade/CPU sets, Job Objects e prioridade de memória: experimentais, desligados, fora do MVP.
+hooks; suspensão forçada; encerrar árvore de processos; overclock/undervolt; tweaks de registro não documentados; drivers;
+ajustes globais permanentes; interferir em anti-cheat; comandos destrutivos como teste na máquina do proprietário.
 
-## 4. Journal transacional e rollback — projetado (ADR 0005), implementação na Fase 2
+## 6. Journal, reconciliação e coordenação — projetado (ADR 0005), implementação na Fase 2
 
-Por ação: validar permissão → abrir alvo e verificar identidade → ler estado anterior → **persistir intenção
-(`Prepared`)** → revalidar → executar → read-back → persistir resultado. Se a gravação falhar, não aplicar.
-Interrupção entre executar e registrar → `Uncertain`, reconciliado pelo Recovery. Falha essencial → bloquear novas
-alterações e reverter o lote. Rollback em ordem inversa, compare-and-restore, idempotente; conflito preserva o estado
-novo. Não depender de `Dispose`, fechamento de janela ou handler de exceção como único mecanismo.
+- Intenção publicada de forma durável (journal com hash encadeado **e** âncora com write-through) antes de mutar; se não
+  puder gravar, não aplicar. Limites de armazenamento, reserva para registros de restauração e tratamento de cauda
+  incompleta definidos.
+- **Comparar valores não prova titularidade.** A tabela de reconciliação R1–R17 (ADR 0005 §4) cobre `Prepared` com leitura
+  igual ao anterior, ao pretendido ou a terceiro valor; perda de confirmação; read-back inesperado; `Applied` seguido de
+  mudança externa (inclusive ABA); restauração interrompida; cauda incompleta; perda de sufixo; plano inexistente.
+- Quando a titularidade é ambígua: registrar conflito, preservar o estado atual e bloquear novas mutações no recurso até
+  resolução. Restauração automática em prioridade/EcoQoS sob possível ABA aguarda a decisão **D-01**; até lá, manual
+  confirmada.
+- Exclusão por recurso: recursos de processo com mutex de escritor por sessão; plano de energia (global) desativado até
+  prova de exclusão no alcance real (D-02). Transferência Agent → Recovery pelo abandono do mutex; heartbeat expirado com
+  mutex detido não autoriza escrita. Restauração só quando a última referência de jogo ativo é liberada.
 
-O adaptador falso (`FakeProcessSystem`) já fixa o contrato esperado do executor: PID reutilizado → `TargetGone`
-sem tocar em outro processo; acesso negado → `Denied` (resultado, não exceção); alteração posterior por terceiros →
-`Conflict` preservando o estado; rollback repetido → `AlreadyRestored`.
+O adaptador falso (`FakeProcessSystem`) fixa o contrato mínimo do executor: PID reutilizado → `TargetGone`; acesso negado →
+`Denied`; alteração posterior → `Conflict`; rollback repetido → `AlreadyRestored`. Os testes R1–R17 e de concorrência são
+pré-requisito do gate de ações reais (`docs/TEST_PLAN.md`).
 
-## 5. Recuperação após falha — projetado, implementação na Fase 3
+## 7. Recuperação após falha — projetado, implementação na Fase 3
 
-Recovery independente com heartbeat e timeout conservador, reconciliador de journals pendentes no próximo login/abertura.
-Primeira versão real: procedimento manual de recuperação + prova de recuperação após kill do motor. Recuperação
-automática após reinício só será prometida após instalar (com autorização) e testar um mecanismo de inicialização.
-Journal inválido → bloquear mutações, preservar evidência, mostrar instruções; nunca adivinhar estado.
+Recovery independente com heartbeat e timeout conservador; reconciliador ao próximo login/abertura; procedimento manual de
+recuperação e prova de recuperação após kill do motor. Recuperação automática após reinício só depois de instalar (com
+autorização) e testar um mecanismo de inicialização. Journal inválido ou perda de sufixo detectada → bloquear mutações,
+preservar evidência, mostrar instruções; nunca adivinhar estado.
 
-## 6. Procedimento de recuperação da Fase 0
+## 8. Procedimento de recuperação da Fase 0
 
-Não há o que recuperar: nenhuma alteração de estado do sistema é feita. Para remover tudo o que a Fase 0 gera:
-apagar `artifacts/`, `bin/` e `obj/` do projeto. O .NET SDK usado no ambiente de desenvolvimento em nuvem foi extraído
-em `~/.dotnet` do contêiner efêmero (ADR 0008) e não existe na máquina do proprietário.
+Não há o que recuperar: nenhuma alteração de estado do sistema é feita. Para remover tudo o que a Fase 0 gera: apagar
+`artifacts/`, `bin/` e `obj/` do projeto. O .NET SDK usado no ambiente de desenvolvimento em nuvem foi extraído em
+`~/.dotnet` do contêiner efêmero (ADR 0008) e não existe na máquina do proprietário.

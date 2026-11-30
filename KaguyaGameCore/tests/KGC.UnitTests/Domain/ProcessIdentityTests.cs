@@ -42,4 +42,27 @@ public sealed class ProcessIdentityTests
         Assert.Throws<ArgumentException>(() => new ProcessIdentity(1, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Local), null, 1, ProcessOwnerKind.CurrentUser));
         Assert.Throws<ArgumentOutOfRangeException>(() => new ProcessIdentity(-1, TestData.T0, null, 1, ProcessOwnerKind.CurrentUser));
     }
+
+    [Fact]
+    public void VerificacaoEstrita_ExigeTodosOsAtributos()
+    {
+        var a = new ProcessIdentity(1234, TestData.T0, Path1, 1, ProcessOwnerKind.CurrentUser);
+
+        Assert.Equal(IdentityVerification.Verified, a.VerifyForAuthorization(new ProcessIdentity(1234, TestData.T0, WindowsPath.Parse(@"c:\a\APP.exe"), 1, ProcessOwnerKind.CurrentUser)));
+        Assert.Equal(IdentityVerification.MissingRequiredAttribute, a.VerifyForAuthorization(new ProcessIdentity(1234, TestData.T0, null, 1, ProcessOwnerKind.CurrentUser)));
+        Assert.Equal(IdentityVerification.MissingRequiredAttribute, a.VerifyForAuthorization(new ProcessIdentity(1234, TestData.T0, Path1, 1, ProcessOwnerKind.Unknown)));
+        Assert.Equal(IdentityVerification.DifferentInstance, a.VerifyForAuthorization(new ProcessIdentity(1234, TestData.T0.AddTicks(1), Path1, 1, ProcessOwnerKind.CurrentUser)));
+        Assert.Equal(IdentityVerification.ContextMismatch, a.VerifyForAuthorization(new ProcessIdentity(1234, TestData.T0, Path1, 2, ProcessOwnerKind.CurrentUser)));
+        Assert.Equal(IdentityVerification.ContextMismatch, a.VerifyForAuthorization(new ProcessIdentity(1234, TestData.T0, Path1, 1, ProcessOwnerKind.OtherUser)));
+    }
+
+    [Fact]
+    public void CorrelacaoToleraCaminhoAusente_MasAutorizacaoNao()
+    {
+        var a = new ProcessIdentity(1234, TestData.T0, Path1, 1, ProcessOwnerKind.CurrentUser);
+        var semCaminho = new ProcessIdentity(1234, TestData.T0, null, 1, ProcessOwnerKind.CurrentUser);
+
+        Assert.True(a.IsSameInstanceAs(semCaminho));
+        Assert.NotEqual(IdentityVerification.Verified, a.VerifyForAuthorization(semCaminho));
+    }
 }

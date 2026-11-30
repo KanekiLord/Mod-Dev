@@ -43,8 +43,9 @@ public sealed record ProcessIdentity
     public ProcessOwnerKind Owner { get; }
 
     /// <summary>
-    /// Verdadeiro somente se ambas as identidades descrevem a mesma instância de processo.
-    /// PID igual com instante de criação diferente indica PID reutilizado.
+    /// CORRELAÇÃO entre snapshots (não autoriza nada): verdadeiro se ambas as identidades podem descrever a
+    /// mesma instância. PID igual com instante de criação diferente indica PID reutilizado. Caminho ausente em
+    /// um dos lados é tolerado. Para autorizar uma ação use <see cref="VerifyForAuthorization"/>.
     /// </summary>
     public bool IsSameInstanceAs(ProcessIdentity other)
     {
@@ -56,4 +57,47 @@ public sealed record ProcessIdentity
 
         return ExecutablePath is null || other.ExecutablePath is null || ExecutablePath.Equals(other.ExecutablePath);
     }
+
+    /// <summary>
+    /// VERIFICAÇÃO ESTRITA para autorização (KGC-003): exige PID e instante de criação iguais, caminho presente
+    /// nos dois lados e igual, mesma sessão e mesmo proprietário conhecido. O adaptador real (Fase 3) deve obter
+    /// <paramref name="observed"/> a partir do MESMO handle que será usado na chamada mutante.
+    /// </summary>
+    public IdentityVerification VerifyForAuthorization(ProcessIdentity observed)
+    {
+        ArgumentNullException.ThrowIfNull(observed);
+        if (ExecutablePath is null || observed.ExecutablePath is null)
+        {
+            return IdentityVerification.MissingRequiredAttribute;
+        }
+
+        if (Owner == ProcessOwnerKind.Unknown || observed.Owner == ProcessOwnerKind.Unknown)
+        {
+            return IdentityVerification.MissingRequiredAttribute;
+        }
+
+        if (Pid != observed.Pid || CreationTimeUtc != observed.CreationTimeUtc || !ExecutablePath.Equals(observed.ExecutablePath))
+        {
+            return IdentityVerification.DifferentInstance;
+        }
+
+        return SessionId != observed.SessionId || Owner != observed.Owner
+            ? IdentityVerification.ContextMismatch
+            : IdentityVerification.Verified;
+    }
+}
+
+/// <summary>Resultado da verificação estrita de identidade.</summary>
+public enum IdentityVerification
+{
+    Verified,
+
+    /// <summary>Caminho ou proprietário ausente/desconhecido em algum dos lados: não verificável.</summary>
+    MissingRequiredAttribute,
+
+    /// <summary>PID, instante de criação ou caminho diferentes (por exemplo, PID reutilizado).</summary>
+    DifferentInstance,
+
+    /// <summary>Mesma instância aparente, mas sessão ou proprietário divergentes.</summary>
+    ContextMismatch,
 }

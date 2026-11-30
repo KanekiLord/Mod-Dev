@@ -40,8 +40,18 @@ Legenda de modo: **L** leitura · **M** mutação (exige journal, consentimento,
 | ETW / PresentMon (versão fixada) | 4 | L | Frametime externo, sem injeção | github.com/GameTechDev/PresentMon (licença e suporte OpenGL/Vulkan a verificar) | NOT_RUN |
 | NVML/NVAPI (opcional) | 4 | L | Temperatura/potência/frequência com capability probe | documentação NVIDIA (licença a verificar; GT 1030 sem suporte presumido) | NOT_RUN |
 
+## Garantias de reconciliação por API (KGC-004)
+
+Resumo do ADR 0005 §5 — a confirmar por capability probe antes de qualquer mutação real:
+
+| API | Compare-and-swap | Notificação de mudança | ABA detectável | Restauração automática |
+|---|---|---|---|---|
+| `SetPriorityClass` | Não | Não | Não | Pendente de D-01 (até lá, manual confirmada) |
+| `SetProcessInformation(ProcessPowerThrottling)` | Não | Não | Não | Pendente de D-01; só o bit EcoQoS |
+| `PowerSetActiveScheme` | Não | `PowerSettingRegisterNotification(GUID_ACTIVE_POWERSCHEME)` com o Agent vivo | Só com notificação contínua | Desativada até prova de exclusão global (D-02) |
+
 ## APIs explicitamente fora de escopo
 
-`SetProcessAffinityMask`/CPU sets (experimento futuro), Job Objects em processos de terceiros, `SetProcessWorkingSetSize`/
+`TerminateProcess`/`WM_CLOSE` para fechar aplicativos (fechamento é sugestão, ADR 0012), `SetProcessAffinityMask`/CPU sets (experimento futuro), Job Objects em processos de terceiros, `SetProcessWorkingSetSize`/
 `EmptyWorkingSet`, `NtSetSystemInformation` (standby purge), prioridade de I/O por APIs NT não documentadas,
 `bcdedit`, APIs de driver, `SuspendThread`/`NtSuspendProcess`, `TerminateProcess` em árvore, `CreateRemoteThread`/injeção.

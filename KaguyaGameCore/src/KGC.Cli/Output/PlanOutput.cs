@@ -1,13 +1,13 @@
 using KGC.Application.Planning;
-using KGC.Domain.Actions;
 
 namespace KGC.Cli.Output;
 
-/// <summary>Contrato JSON estável de 'kgc plan --dry-run' (schemaVersion 1).</summary>
+/// <summary>Contrato JSON de 'kgc plan --dry-run' (schemaVersion 2: sessionConfirmed e informationalOnly, KGC-008).</summary>
 internal sealed record PlanOutput(
     int SchemaVersion,
     Guid PlanId,
     bool IsDryRun,
+    bool SessionConfirmed,
     bool InputIsSynthetic,
     DateTimeOffset CreatedAtUtc,
     string ProfileId,
@@ -19,9 +19,10 @@ internal sealed record PlanOutput(
     PlanSummaryOutput Summary)
 {
     public static PlanOutput From(ActionPlan plan) => new(
-        SchemaVersion: 1,
+        SchemaVersion: 2,
         plan.PlanId,
         plan.IsDryRun,
+        plan.SessionConfirmed,
         plan.InputIsSynthetic,
         plan.CreatedAtUtc,
         plan.ProfileId,
@@ -36,6 +37,7 @@ internal sealed record PlanOutput(
             plan.Actions.Count(a => a.Disposition == PlanDisposition.BlockedByPolicy),
             plan.Actions.Count(a => a.Disposition == PlanDisposition.SkippedByPlanner),
             plan.Actions.Count(a => a.Disposition == PlanDisposition.NoChangeNeeded),
+            plan.Actions.Count(a => a.Disposition == PlanDisposition.InformationalOnly),
             ActionsExecuted: 0));
 }
 
@@ -72,7 +74,7 @@ internal sealed record PlanActionOutput(
             p.Risk.ToString(),
             p.RequiresConsent,
             p.RequiresElevation,
-            p.Rollback == RollbackCapability.CompareAndRestore ? "CompareAndRestore" : "NotReversible",
+            p.Rollback.ToString(),
             a.Disposition.ToString(),
             a.Decision?.Reason?.ToString(),
             a.Explanation,
@@ -81,4 +83,4 @@ internal sealed record PlanActionOutput(
 }
 
 /// <summary>Contagens do plano. ActionsExecuted é sempre 0 em dry-run: nenhum adaptador mutante é chamado.</summary>
-internal sealed record PlanSummaryOutput(int Total, int EligibleAfterConsent, int BlockedByPolicy, int SkippedByPlanner, int NoChangeNeeded, int ActionsExecuted);
+internal sealed record PlanSummaryOutput(int Total, int EligibleAfterConsent, int BlockedByPolicy, int SkippedByPlanner, int NoChangeNeeded, int InformationalOnly, int ActionsExecuted);

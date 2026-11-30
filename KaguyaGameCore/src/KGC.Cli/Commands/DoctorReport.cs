@@ -70,9 +70,10 @@ internal sealed record DoctorReport(
                 new("telemetria.cpu-ram-disco", "NaoImplementado", "Fase 1"),
                 new("telemetria.gpu-vram", "NaoImplementado", "Fase 4"),
                 new("acoes.prioridade-ecoqos", "NaoImplementado", "Fase 3 (com autorização para teste real)"),
-                new("acoes.plano-energia", "NaoImplementado", "Fase 3 (com autorização separada)"),
+                new("acoes.plano-energia", "NaoImplementado", "Desativado até prova de exclusão entre sessões (D-02)"),
                 new("journal.recuperacao", "NaoImplementado", "Fase 2"),
                 new("planejamento.dry-run-fixture", "Disponivel", "Entrada sintética; não comprova comportamento real"),
+                new("acoes.fechar-aplicativo", "NaoSuportado", "Fora do escopo: somente sugestão informativa (ADR 0012)"),
             ],
             Notes: notes);
     }

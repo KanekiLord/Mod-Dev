@@ -1,6 +1,6 @@
 # ADR 0004 — Política de segurança deny-by-default e precedência
 
-**Status:** Proposto · **Data:** 2026-11-29
+**Status:** Proposto (revisado na Rev 02 — KGC-003, KGC-008) · **Data:** 2026-11-29, revisado 2026-11-30
 
 ## Contexto
 §2 e §4.1: proteção do sistema > veto explícito do usuário > perfil do jogo > regras globais > heurísticas; negar por
@@ -15,6 +15,22 @@ de negação (`DenialReason`):
 3. Perfil: Diagnóstico nega tudo; Leve só jogo; Gamer+ segundo plano por caminho exato e ação exata; anti-cheat
    `Unknown`/`Present` bloqueia o jogo; estado anterior desconhecido bloqueia.
 Permitido ⇒ `RequiresConsent = true` sempre. Nomes só negam; autorização exige identidade confirmada ou caminho exato.
+
+## Revisão 02
+- **Identidade:** correlação (`IsSameInstanceAs`, tolera caminho ausente) separada da verificação estrita para autorização
+  (`VerifyForAuthorization`: PID, criação, caminho presente e igual, mesma sessão e mesmo dono conhecido). Falta de
+  atributo ⇒ `RequiredAttributeMissing`; divergência de sessão/dono ⇒ `IdentityContextMismatch`.
+- **Classificação positiva:** ações de processo exigem `VerifiedCategory = UserApplication`. `Unverified` ⇒
+  `CategoryNotVerified` (somente leitura). Na Fase 0 só fixtures sintéticas declaram categoria; a classificação real é da
+  plataforma (Fase 1).
+- **Estado tipado:** o estado anterior da proposta precisa ser do tipo da ação e igual ao snapshot atual
+  (`ObservedStateMismatch`/`PreviousStateUnknown`). Transições autorizadas: jogo Normal → AboveNormal; segundo plano
+  Normal → BelowNormal; EcoQoS somente ligar o bit de execução nas duas máscaras, preservando todos os demais bits e
+  recusando transição nula (`UnauthorizedStateTransition`).
+- **Sessão confirmada:** ações de segundo plano e plano de energia exigem jogo confirmado (`NoConfirmedSession`), além de
+  o planejador já não as propor como elegíveis sem sessão.
+- O adaptador real (Fase 3) precisa obter o snapshot usado na decisão a partir do **mesmo handle** que fará a chamada.
+- A política avalia ações de avanço; restaurações seguem a tabela de reconciliação do ADR 0005.
 
 ## Alternativas
 Lista de permissões por nome: rejeitada (falsificável, PID/nome reutilizados). Política dentro do planejador: rejeitada

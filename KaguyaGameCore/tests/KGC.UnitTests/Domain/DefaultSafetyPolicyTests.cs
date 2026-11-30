@@ -126,14 +126,14 @@ public sealed class DefaultSafetyPolicyTests
     }
 
     [Theory]
-    [InlineData(ProcessOwnerKind.OtherUser)]
-    [InlineData(ProcessOwnerKind.System)]
-    [InlineData(ProcessOwnerKind.Unknown)]
-    public void ProcessoDeOutroProprietario_Negado(ProcessOwnerKind owner)
+    [InlineData(ProcessOwnerKind.OtherUser, DenialReason.NotOwnedByCurrentUser)]
+    [InlineData(ProcessOwnerKind.System, DenialReason.NotOwnedByCurrentUser)]
+    [InlineData(ProcessOwnerKind.Unknown, DenialReason.RequiredAttributeMissing)] // dono desconhecido: identidade não verificável
+    public void ProcessoDeOutroProprietario_Negado(ProcessOwnerKind owner, DenialReason expected)
     {
         var target = TestData.Proc(7000, "navegador.exe", TestData.BrowserPath, owner: owner);
 
-        Assert.Equal(DenialReason.NotOwnedByCurrentUser, Evaluate(TestData.PriorityProposal(target, PriorityClass.BelowNormal), target).Reason);
+        Assert.Equal(expected, Evaluate(TestData.PriorityProposal(target, PriorityClass.BelowNormal), target).Reason);
     }
 
     [Theory]
@@ -180,12 +180,142 @@ public sealed class DefaultSafetyPolicyTests
     }
 
     [Fact]
-    public void EncerrarAplicativo_NaoHabilitadoNestaVersao()
+    public void TipoDeAcaoNaoRepresentavel_Negado()
     {
         var browser = TestData.Browser();
-        var proposal = TestData.PriorityProposal(browser, PriorityClass.Normal) with { Kind = ActionKind.CloseApplication };
+        var proposal = TestData.PriorityProposal(browser, PriorityClass.BelowNormal) with { Kind = (ActionKind)99 };
 
-        Assert.Equal(DenialReason.ActionNotEnabled, Evaluate(proposal, browser, TestData.Profile(ProfileMode.Extremo)).Reason);
+        Assert.Equal(DenialReason.ActionNotEnabled, Evaluate(proposal, browser).Reason);
+    }
+
+    // ---------- KGC-003: classificação positiva, identidade estrita e estado tipado ----------
+
+    [Fact]
+    public void CategoriaSemVerificacaoPositiva_Negada()
+    {
+        var target = TestData.Proc(7000, "navegador.exe", TestData.BrowserPath, category: ProcessCategory.Unverified);
+
+        Assert.Equal(DenialReason.CategoryNotVerified, Evaluate(TestData.PriorityProposal(target, PriorityClass.BelowNormal), target).Reason);
+    }
+
+    [Fact]
+    public void JogoConfirmado_SemVerificacaoPositiva_Negado()
+    {
+        var game = TestData.Proc(5000, "jogo.exe", TestData.GamePath, category: ProcessCategory.Unverified);
+
+        Assert.Equal(DenialReason.CategoryNotVerified, Evaluate(TestData.PriorityProposal(game, PriorityClass.AboveNormal), game, game: game.Identity).Reason);
+    }
+
+    [Fact]
+    public void EstadoAnteriorDaProposta_DiferenteDoSnapshot_Negado()
+    {
+        var browser = TestData.Browser();
+        var proposal = TestData.PriorityProposal(browser, PriorityClass.BelowNormal) with { ObservedState = new PriorityState(PriorityClass.AboveNormal) };
+
+        Assert.Equal(DenialReason.ObservedStateMismatch, Evaluate(proposal, browser).Reason);
+    }
+
+    [Fact]
+    public void EstadoAnteriorDeTipoIncompativel_Negado()
+    {
+        var browser = TestData.Browser();
+        var proposal = TestData.PriorityProposal(browser, PriorityClass.BelowNormal) with { ObservedState = new PowerThrottlingState(0, 0) };
+
+        Assert.Equal(DenialReason.ObservedStateMismatch, Evaluate(proposal, browser).Reason);
+    }
+
+    [Fact]
+    public void EcoQoS_EstadoAnteriorDiferenteDoSnapshot_Negado()
+    {
+        var sync = TestData.Proc(7100, "sincronizador.exe", TestData.SyncPath, throttling: new PowerThrottlingState(0x4, 0x4));
+
+        Assert.Equal(DenialReason.ObservedStateMismatch, Evaluate(TestData.EcoQoSProposal(sync, new PowerThrottlingState(0, 0)), sync).Reason);
+    }
+
+    [Theory]
+    [InlineData(0x4u, 0x4u, 0x7u, 0x7u)] // liga bit 0x2 não autorizado
+    [InlineData(0x4u, 0x4u, 0x1u, 0x1u)] // apaga bit desconhecido 0x4
+    [InlineData(0x4u, 0x4u, 0x5u, 0x4u)] // só no ControlMask: não liga EcoQoS
+    [InlineData(0x1u, 0x1u, 0x1u, 0x1u)] // já ligado: transição nula
+    public void EcoQoS_AlteracaoDeBitsNaoAutorizados_Negada(uint control, uint state, uint desiredControl, uint desiredState)
+    {
+        var observed = new PowerThrottlingState(control, state);
+        var sync = TestData.Proc(7100, "sincronizador.exe", TestData.SyncPath, throttling: observed);
+        var proposal = TestData.EcoQoSProposal(sync, observed) with { DesiredState = new PowerThrottlingState(desiredControl, desiredState) };
+
+        Assert.Equal(DenialReason.UnauthorizedStateTransition, Evaluate(proposal, sync).Reason);
+    }
+
+    [Theory]
+    [InlineData(PriorityClass.High)]
+    [InlineData(PriorityClass.BelowNormal)]
+    [InlineData(PriorityClass.Idle)]
+    public void Jogo_SomenteTransicaoDeNormal_Autorizada(PriorityClass current)
+    {
+        var game = TestData.Game(current);
+
+        Assert.Equal(DenialReason.UnauthorizedStateTransition, Evaluate(TestData.PriorityProposal(game, PriorityClass.AboveNormal), game, game: game.Identity).Reason);
+    }
+
+    [Theory]
+    [InlineData(PriorityClass.AboveNormal)]
+    [InlineData(PriorityClass.High)]
+    [InlineData(PriorityClass.Idle)]
+    public void SegundoPlano_SomenteTransicaoDeNormal_Autorizada(PriorityClass current)
+    {
+        var browser = TestData.Browser(current);
+
+        Assert.Equal(DenialReason.UnauthorizedStateTransition, Evaluate(TestData.PriorityProposal(browser, PriorityClass.BelowNormal), browser).Reason);
+    }
+
+    [Fact]
+    public void CaminhoAusenteNaProposta_Negado()
+    {
+        var browser = TestData.Browser();
+        var proposal = TestData.PriorityProposal(browser, PriorityClass.BelowNormal) with
+        {
+            TargetProcess = new ProcessIdentity(browser.Identity.Pid, browser.Identity.CreationTimeUtc, null, browser.Identity.SessionId, browser.Identity.Owner),
+        };
+
+        Assert.Equal(DenialReason.RequiredAttributeMissing, Evaluate(proposal, browser).Reason);
+    }
+
+    [Fact]
+    public void DivergenciaDeSessao_EntrePropostaESnapshot_Negada()
+    {
+        var browser = TestData.Browser();
+        var proposal = TestData.PriorityProposal(browser, PriorityClass.BelowNormal);
+        var observed = browser with
+        {
+            Identity = new ProcessIdentity(browser.Identity.Pid, browser.Identity.CreationTimeUtc, browser.Identity.ExecutablePath, sessionId: 2, browser.Identity.Owner),
+        };
+
+        Assert.Equal(DenialReason.IdentityContextMismatch, Evaluate(proposal, observed).Reason);
+    }
+
+    [Fact]
+    public void DivergenciaDeProprietario_EntrePropostaESnapshot_Negada()
+    {
+        var browser = TestData.Browser();
+        var proposal = TestData.PriorityProposal(browser, PriorityClass.BelowNormal);
+        var observed = browser with
+        {
+            Identity = new ProcessIdentity(browser.Identity.Pid, browser.Identity.CreationTimeUtc, browser.Identity.ExecutablePath, browser.Identity.SessionId, ProcessOwnerKind.OtherUser),
+        };
+
+        Assert.Equal(DenialReason.IdentityContextMismatch, Evaluate(proposal, observed).Reason);
+    }
+
+    // ---------- KGC-008: sessão confirmada ----------
+
+    [Fact]
+    public void SegundoPlano_SemJogoConfirmado_Negado()
+    {
+        var browser = TestData.Browser();
+
+        var decision = _policy.Evaluate(TestData.PriorityProposal(browser, PriorityClass.BelowNormal), browser, TestData.Context(TestData.Profile(), noSession: true));
+
+        Assert.Equal(DenialReason.NoConfirmedSession, decision.Reason);
     }
 
     // ---------- Veto e preservação ----------
@@ -327,7 +457,7 @@ public sealed class DefaultSafetyPolicyTests
     {
         var target = TestData.Proc(7600, "launcher.exe", null);
 
-        Assert.Equal(DenialReason.NotAuthorizedByProfile, Evaluate(TestData.PriorityProposal(target, PriorityClass.BelowNormal), target).Reason);
+        Assert.Equal(DenialReason.RequiredAttributeMissing, Evaluate(TestData.PriorityProposal(target, PriorityClass.BelowNormal), target).Reason);
     }
 
     [Fact]
@@ -344,6 +474,7 @@ public sealed class DefaultSafetyPolicyTests
         };
 
         Assert.True(_policy.Evaluate(proposal, null, TestData.Context(TestData.Profile(powerPlan: plan))).IsAllowed);
+        Assert.Equal(DenialReason.NoConfirmedSession, _policy.Evaluate(proposal, null, TestData.Context(TestData.Profile(powerPlan: plan), noSession: true)).Reason);
         Assert.Equal(DenialReason.NotAuthorizedByProfile, _policy.Evaluate(proposal, null, TestData.Context(TestData.Profile(powerPlan: Guid.NewGuid()))).Reason);
         Assert.Equal(DenialReason.ModeDoesNotAllow, _policy.Evaluate(proposal, null, TestData.Context(TestData.Profile(ProfileMode.Leve, powerPlan: plan))).Reason);
         Assert.Equal(

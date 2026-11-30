@@ -60,6 +60,7 @@ public sealed class CliEndToEndTests
         using var doc = JsonDocument.Parse(output);
         var root = doc.RootElement;
         Assert.True(root.GetProperty("isDryRun").GetBoolean());
+        Assert.True(root.GetProperty("sessionConfirmed").GetBoolean());
         Assert.True(root.GetProperty("inputIsSynthetic").GetBoolean());
         Assert.Equal("Confirmed", root.GetProperty("gameDetection").GetString());
         Assert.Equal(5000, root.GetProperty("gamePid").GetInt32());
@@ -70,6 +71,7 @@ public sealed class CliEndToEndTests
         Assert.Equal(1, summary.GetProperty("blockedByPolicy").GetInt32());
         Assert.Equal(1, summary.GetProperty("skippedByPlanner").GetInt32());
         Assert.Equal(1, summary.GetProperty("noChangeNeeded").GetInt32());
+        Assert.Equal(0, summary.GetProperty("informationalOnly").GetInt32());
 
         var actions = root.GetProperty("actions").EnumerateArray().ToList();
         var blocked = Assert.Single(actions, a => a.GetProperty("disposition").GetString() == "BlockedByPolicy");
@@ -79,6 +81,23 @@ public sealed class CliEndToEndTests
         // Nenhuma proposta para processos críticos, elevados, anti-cheat, KGC ou o outro javaw.exe.
         int[] neverTargeted = [4, 700, 712, 900, 1200, 3000, 5100, 6100, 7300, 7400, 7500, 7600];
         Assert.DoesNotContain(actions, a => neverTargeted.Contains(a.GetProperty("pid").GetInt32()));
+    }
+
+    [Fact]
+    public void Plan_DryRun_JogoAusente_ZeroElegiveis_SomenteInformativas_KGC008()
+    {
+        var (code, output, _) = Run("plan", "--dry-run", "--json", "--snapshot", Fixture("snapshot-sessao-minecraft.json"), "--profile", Fixture("profile-jogo-ausente.json"));
+
+        Assert.Equal(KgcCli.ExitOk, code);
+        using var doc = JsonDocument.Parse(output);
+        var root = doc.RootElement;
+        Assert.Equal(2, root.GetProperty("schemaVersion").GetInt32());
+        Assert.False(root.GetProperty("sessionConfirmed").GetBoolean());
+        Assert.Equal("NotRunning", root.GetProperty("gameDetection").GetString());
+        var summary = root.GetProperty("summary");
+        Assert.Equal(0, summary.GetProperty("eligibleAfterConsent").GetInt32());
+        Assert.Equal(3, summary.GetProperty("informationalOnly").GetInt32());
+        Assert.Equal(summary.GetProperty("total").GetInt32(), summary.GetProperty("informationalOnly").GetInt32());
     }
 
     [Fact]

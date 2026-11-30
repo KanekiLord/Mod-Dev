@@ -15,6 +15,5 @@
   ],
   "protectedApps": ["Discord", "OBS"],
   "adaptiveActionsEnabled": false,
-  "allowAppClose": false,
   "antiCheat": "None"
 }

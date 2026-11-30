@@ -28,8 +28,6 @@ internal sealed class GameProfileDocument
 
     public required bool AdaptiveActionsEnabled { get; init; }
 
-    public required bool AllowAppClose { get; init; }
-
     public AntiCheatStatus AntiCheat { get; init; } = AntiCheatStatus.Unknown;
 }
 

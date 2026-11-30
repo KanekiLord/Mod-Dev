@@ -71,6 +71,12 @@ public sealed class DryRunActionPlanner : IActionPlanner
             actions.Add(PlanPriority(game, PriorityClass.AboveNormal, "Elevar levemente a prioridade do jogo confirmado (perfil).", context));
         }
 
+        var sessionConfirmed = detection.Status == GameDetectionStatus.Confirmed && game is not null;
+        if (!sessionConfirmed)
+        {
+            notes.Add("Sem sessão de jogo confirmada: somente diagnóstico e sugestões informativas; nenhuma ação é elegível.");
+        }
+
         var touched = new HashSet<(int, DateTime)>();
         foreach (var rule in profile.AllowedBackgroundActions)
         {
@@ -82,6 +88,12 @@ public sealed class DryRunActionPlanner : IActionPlanner
             foreach (var target in targets)
             {
                 touched.Add((target.Identity.Pid, target.Identity.CreationTimeUtc));
+                if (!sessionConfirmed)
+                {
+                    actions.Add(PlanInformational(target, rule.Action));
+                    continue;
+                }
+
                 actions.Add(rule.Action switch
                 {
                     BackgroundAction.BelowNormalPriority => PlanPriority(target, PriorityClass.BelowNormal, "Reduzir competição de CPU de aplicativo autorizado no perfil.", context),
@@ -97,6 +109,7 @@ public sealed class DryRunActionPlanner : IActionPlanner
         return new ActionPlan(
             _newId(),
             IsDryRun: true,
+            sessionConfirmed,
             _clock.UtcNow,
             profile.Id,
             profile.Mode,
@@ -161,6 +174,24 @@ public sealed class DryRunActionPlanner : IActionPlanner
         return observed.IsEcoQoSExplicitlyOn
             ? new PlannedAction(proposal, PlanDisposition.NoChangeNeeded, null, "EcoQoS já está explicitamente ligado.")
             : Evaluate(proposal, target, context);
+    }
+
+    private PlannedAction PlanInformational(ProcessSnapshot target, BackgroundAction action)
+    {
+        var (kind, observed, desired) = action switch
+        {
+            BackgroundAction.BelowNormalPriority => (
+                ActionKind.SetProcessPriority,
+                target.Priority is { } p ? new PriorityState(p) : (ActionState)new UnknownState("prioridade não legível"),
+                (ActionState)new PriorityState(PriorityClass.BelowNormal)),
+            _ => (
+                ActionKind.SetProcessEcoQoS,
+                target.PowerThrottling ?? (ActionState)new UnknownState("ProcessPowerThrottling não legível"),
+                target.PowerThrottling?.WithEcoQoSOn() ?? (ActionState)new UnknownState("depende do estado atual")),
+        };
+
+        var proposal = NewProposal(kind, target, "Sugestão informativa: regra do perfil para segundo plano.", observed, desired);
+        return new PlannedAction(proposal, PlanDisposition.InformationalOnly, null, "Sem sessão de jogo confirmada: apenas sugestão informativa, não elegível.");
     }
 
     private PlannedAction Evaluate(ActionProposal proposal, ProcessSnapshot target, SafetyContext context)

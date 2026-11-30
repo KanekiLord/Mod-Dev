@@ -1,6 +1,6 @@
 # Modelo de ameaças
 
-Versão: Fase 0. Metodologia: STRIDE por fronteira de confiança, com foco em **dano acidental** (o KGC alterar o
+Versão: Fase 0 Rev 02 (revisado após a auditoria da Rev 01). Metodologia: STRIDE por fronteira de confiança, com foco em **dano acidental** (o KGC alterar o
 sistema errado) tanto quanto em adversários. Revisar a cada fase que adicione fronteira nova.
 
 ## Ativos
@@ -36,19 +36,26 @@ sistema errado) tanto quanto em adversários. Revisar a cada fase que adicione f
 | T05 | DoS | Arquivo de entrada gigante ou profundamente aninhado | Limites de tamanho (perfil 256 KiB, fixture 2 MiB), profundidade 16, máx. 4096 processos, timeouts de regex | Fase 0 ✔ |
 | T06 | Tampering | Path traversal / caminhos de dispositivo em perfis | `WindowsPath` rejeita relativos, `..`, `\\?\`, `\\.\`, ADS, curingas | Fase 0 ✔ |
 | T07 | Info disclosure | Linha de comando com access token do launcher gravada em log/export | Linha de comando nunca armazenada; fixtures rejeitam campo `commandLine`; redação obrigatória na Fase 7 | Fase 0 parcial ✔ |
-| T08 | Info disclosure | Pacote de revisão vaza caminhos, usuário, máquina, e-mail, segredos | Empacotador: allowlist, sanitização de evidências, bloqueio de nomes de arquivo com dados pessoais, varredura de segredos (bloqueia), bloqueio de material criptográfico, fontes com dado pessoal bloqueiam | Fase 0 ✔ (testado) |
-| T09 | Tampering | Link simbólico/junction no projeto leva o empacotador a copiar dados de fora | Reparse points nunca seguidos e reportados | Fase 0 ✔ (testado em Linux; Windows NOT_RUN) |
+| T08 | Info disclosure | Pacote de revisão vaza caminhos, usuário, máquina, e-mail, segredos — por fontes, **nomes**, resumo, evidências, **diff (inclusive linhas removidas)**, lista de alterações, imagens ou mensagens de erro | Mesmos critérios em todos os canais; diff restrito à allowlist e excluído com justificativa se não validável; resumo bloqueado (não redigido); imagens excluídas sem seleção explícita; mensagens nunca ecoam segredo | Rev 02 ✔ (KGC-001, testado) |
+| T09 | Tampering | Link simbólico/junction (no projeto, **na raiz, no diretório de evidências ou no resumo**) leva o empacotador a copiar dados de fora | Reparse points nunca seguidos; raízes e resumo vinculados recusam a geração | Rev 02 ✔ (testado em Linux; junctions Windows NOT_RUN) |
 | T10 | Repudiation | Revisão entregue é sobrescrita | Empacotador recusa ZIP existente; manifesto com commit e `workingTreeDirty` | Fase 0 ✔ |
 | T11 | Tampering | ZIP corrompido ou alterado em trânsito | SHA-256 externo + manifesto por arquivo + verificação pós-escrita | Fase 0 ✔ |
 | T12 | Tampering (supply chain) | Pacote NuGet trocado/comprometido | Fonte única nuget.org com source mapping, versões fixas, lock files, restore travado nos scripts | Fase 0 ✔ |
-| T13 | Tampering | Journal corrompido leva a "restaurar" estado errado | Schema versionado, checksum, bloqueio e preservação de evidência, sem adivinhação | Fase 2 |
+| T13 | Tampering | Journal corrompido, cauda truncada ou **sufixo completo perdido** leva a "restaurar" estado errado | Hash encadeado + âncora com write-through (detecta perda de sufixo), bloqueio e preservação de evidência, sem adivinhação (ADR 0005 R14–R16) | Design Rev 02; Fase 2 |
 | T14 | DoS | KGC mutou e travou/crashou sem restaurar | Intenção antes de mutar, Recovery independente, heartbeat, reconciliação | Fase 2–3 |
-| T15 | Tampering | Usuário altera manualmente após KGC; rollback sobrescreve | Compare-and-restore; conflito preserva estado novo | Contrato no adaptador falso ✔; real: Fase 3 |
+| T15 | Tampering | Usuário/terceiro altera após KGC (inclusive para o **mesmo valor** — ABA) ou dentro da janela leitura→escrita; rollback sobrescreve | Titularidade explícita (ADR 0005 §3), tabela R1–R17, conflito preserva estado e bloqueia o recurso; restauração automática sob ABA indetectável aguarda D-01 | Design Rev 02; contrato no adaptador falso ✔; real: Fase 3 |
 | T16 | Elevation | IPC permite outro usuário/processo comandar ações | Named pipes com ACL restrita, identidade da sessão, protocolo versionado, tamanho limitado, sem endpoint de rede | Fase 3+ |
 | T17 | Elevation | Broker elevado vira execução arbitrária | Lista fechada de operações, validação de caller/argumentos, nunca PowerShell arbitrário; só com ADR | Não planejado |
 | T18 | — | Anti-cheat interpreta ação como adulteração | Anti-cheat `Unknown` por padrão bloqueia ações no jogo; sem injeção/hooks | Fase 0 ✔ |
 | T19 | — | Medição enganosa (ganho fictício) | Protocolo A/B, sintético rotulado, N/D honesto, inconclusivo quando ruído > efeito | Fase 4/6 |
 | T20 | Info disclosure | `doctor` vaza identificadores | `doctor` não coleta usuário, máquina, caminhos, variáveis de ambiente nem processos (testado) | Fase 0 ✔ |
+| T21 | Tampering | Evidência XML/JSON corrompida pela redação (marcador dentro de atributo) é publicada como válida | Redação estrutural com serializador, DTD proibida, validação pós-redação, conferência JUnit × CTRF; inválido bloqueia | Rev 02 ✔ (KGC-002) |
+| T22 | DoS | Evidências ou fontes gigantes esgotam memória do empacotador; ZIP parcial fica para trás | Orçamento agregado aplicado antes da leitura; hash por stream; saída parcial removida em qualquer falha | Rev 02 ✔ (KGC-007) |
+| T23 | Elevation | Processo sem classificação positiva, sem caminho, ou com sessão/dono divergente entre proposta e snapshot é tratado como elegível | Identidade estrita e `CategoryNotVerified` | Rev 02 ✔ (KGC-003) |
+| T24 | Tampering | Proposta com estado anterior forjado ou transição de bits de EcoQoS não autorizada | Estado observado comparado ao snapshot tipado; só o bit de execução pode mudar | Rev 02 ✔ (KGC-003) |
+| T25 | — | Ações de segundo plano aplicadas sem jogo em execução (ou com detecção ambígua) | Planejador só produz sugestões informativas; política nega `NoConfirmedSession` | Rev 02 ✔ (KGC-008) |
+| T26 | Tampering | Duas sessões KGC ou Agent e Recovery escrevendo o mesmo recurso; recurso global coordenado só com `Local\` | Matriz recurso/alcance/escritor (ADR 0005 §6), mutex de escritor, transferência por abandono, recurso global desativado até prova | Design Rev 02 (KGC-005); testes antes do gate real |
+| T27 | — | Fechamento de aplicativo perde estado do usuário | Fechamento não é ação representável; apenas sugestão | Rev 02 ✔ (KGC-006, teste de arquitetura) |
 
 ## Riscos residuais conhecidos (Fase 0)
 
@@ -57,3 +64,6 @@ sistema errado) tanto quanto em adversários. Revisar a cada fase que adicione f
   pessoal em formato não previsto pode passar; por isso as evidências devem ser revisadas antes do envio.
 - Varredura de segredos cobre formatos de alta confiança; não é um scanner completo.
 - Scripts PowerShell e o comportamento do empacotador no NTFS (junctions) não foram executados em Windows.
+- ABA em prioridade/EcoQoS é indetectável pelas APIs (ADR 0005 §5); a política de restauração depende da decisão D-01.
+- A verificação de links tem janela entre checagem e leitura (TOCTOU) no empacotador; aceitável para ferramenta de
+  desenvolvimento executada pelo próprio proprietário sobre seu checkout.

@@ -23,9 +23,17 @@ public sealed class GitInfo
     /// <summary>Verdadeiro se há alterações não commitadas sob a raiz do projeto (ignorados não contam).</summary>
     public bool? IsDirty() => RunOk("status", "--porcelain", "--untracked-files=all", "--", ".") is { } s ? s.Length > 0 : null;
 
-    public string? Diff(string baseCommit) => RunOk("diff", "--no-color", "--no-ext-diff", "--relative", baseCommit, "HEAD", "--", ".");
+    /// <summary>Diff restrito aos caminhos informados (allowlist). Arquivos binários aparecem sem conteúdo.</summary>
+    public string? Diff(string baseCommit, IReadOnlyList<string> pathspecs) =>
+        RunOk([.. new[] { "diff", "--no-color", "--no-ext-diff", "--relative", baseCommit, "HEAD", "--" }, .. pathspecs]);
 
-    public string? ChangedFiles(string baseCommit) => RunOk("diff", "--name-status", "--no-color", "--relative", baseCommit, "HEAD", "--", ".");
+    public string? ChangedFiles(string baseCommit, IReadOnlyList<string> pathspecs) =>
+        RunOk([.. new[] { "diff", "--name-status", "--no-color", "--no-renames", "--relative", baseCommit, "HEAD", "--" }, .. pathspecs]);
+
+    /// <summary>Nomes (NUL-separados) de todos os arquivos tocados pelo diff, para validação contra a allowlist.</summary>
+    public IReadOnlyList<string>? ChangedNames(string baseCommit, IReadOnlyList<string> pathspecs) =>
+        RunOk([.. new[] { "diff", "--name-only", "-z", "--no-renames", "--relative", baseCommit, "HEAD", "--" }, .. pathspecs])
+            ?.Split('\0', StringSplitOptions.RemoveEmptyEntries);
 
     public bool CommitExists(string commit) => Run("cat-file", "-e", commit + "^{commit}").ExitCode == 0;
 

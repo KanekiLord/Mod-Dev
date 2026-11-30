@@ -25,7 +25,7 @@ internal static class TestData
         bool? elevated = false,
         PriorityClass? priority = PriorityClass.Normal,
         PowerThrottlingState? throttling = null,
-        ProcessCategory category = ProcessCategory.Unverified,
+        ProcessCategory category = ProcessCategory.UserApplication,
         DateTime? created = null)
     {
         var identity = new ProcessIdentity(pid, created ?? T0.AddMinutes(-pid), path is null ? null : WindowsPath.Parse(path), session, owner);
@@ -60,14 +60,14 @@ internal static class TestData
             ],
             ProtectedApps = protectedApps ?? ["Discord", "OBS"],
             AdaptiveActionsEnabled = false,
-            AllowAppClose = false,
             AntiCheat = antiCheat,
         };
 
-    public static SafetyContext Context(GameProfile profile, ProcessIdentity? game = null, IReadOnlyList<string>? vetoes = null, IReadOnlyList<ProcessIdentity>? kgc = null) => new()
+    /// <summary>Contexto com sessão de jogo confirmada por padrão (o jogo de <see cref="Game"/>), salvo <paramref name="noSession"/>.</summary>
+    public static SafetyContext Context(GameProfile profile, ProcessIdentity? game = null, IReadOnlyList<string>? vetoes = null, IReadOnlyList<ProcessIdentity>? kgc = null, bool noSession = false) => new()
     {
         Profile = profile,
-        ConfirmedGame = game,
+        ConfirmedGame = noSession ? null : game ?? Game().Identity,
         CurrentSessionId = UserSession,
         KgcProcesses = kgc ?? [],
         UserVetoes = vetoes ?? [],

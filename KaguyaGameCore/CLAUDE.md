@@ -1,21 +1,24 @@
 # CLAUDE.md — Regras permanentes do Kaguya Game Core (KGC)
 
-Este arquivo vale para qualquer sessão do Claude Code neste diretório. A especificação de origem é o
-"Kaguya Game Core — Plano mestre de engenharia e auditoria" v1.0 (fornecido pelo proprietário; não versionado
-aqui). Em caso de conflito, a especificação e as decisões do proprietário prevalecem; registrar o conflito em
-`docs/HYPOTHESES.md`.
+Este arquivo vale para qualquer sessão do Claude Code neste diretório. A especificação vigente é o
+"Kaguya Game Core — Plano mestre de engenharia e auditoria" **v1.1**, copiada em `docs/spec/` (SHA-256 registrado no
+resumo de cada revisão). Em caso de conflito, a especificação e as decisões do proprietário prevalecem; registrar o
+conflito em `docs/HYPOTHESES.md`.
 
 ## Papéis
 
 - **Claude Code**: engenheiro responsável — implementa, compila, testa, documenta e corrige.
 - **Kaguya (ChatGPT)**: arquitetura, auditoria e revisão externa. Não há canal direto entre as IAs:
   o proprietário transporta pacotes e pareceres.
-- **Proprietário**: único que aprova fases e autoriza qualquer ação real no Windows.
+- **Proprietário**: único que autoriza fases e qualquer ação real no Windows.
 - Nunca declarar aprovação em nome de Kaguya ou do proprietário.
+- **Liberação técnica (Kaguya) e autorização do proprietário são decisões distintas**, registradas separadamente em
+  `docs/reviews/`. Só se inicia uma fase quando ambas existem. Autorização já registrada para a fase seguinte só se aplica
+  depois da liberação técnica da entrega corrente.
 
 ## Fluxo de fase (obrigatório)
 
-1. Implementar **somente a fase autorizada** (estado atual: ver `docs/ROADMAP.md`).
+1. Implementar **somente a fase autorizada cujo gate técnico esteja liberado** (estado atual: ver `docs/ROADMAP.md`).
 2. TDD para comportamento do motor: teste que falha → implementação mínima → teste passa → refatorar.
    Não escrever testes que apenas repetem o código de produção.
 3. Ao fim da fase: `scripts/build.*`, `scripts/test.*`, `scripts/collect-diagnostics.*`,
@@ -41,7 +44,10 @@ aqui). Em caso de conflito, a especificação e as decisões do proprietário pr
   desabilitar serviços em massa, pagefile, `EmptyWorkingSet`, purge de standby, bcdedit/HPET, mitigação de segurança,
   injeção de DLL, hooks, suspensão forçada, encerrar árvore de processos, overclock/undervolt, tweaks de registro não
   documentados, drivers, ajustes globais permanentes, interferência em anti-cheat.
-- Journal: persistir intenção **antes** de mutar; se não puder gravar, não aplicar. Compare-and-restore na ordem inversa.
+- Ações de processo exigem identidade estrita, classificação positiva (`UserApplication`), estado tipado igual ao snapshot e
+  transição exata; ações de sessão exigem jogo confirmado. Fechar aplicativos nunca é ação (somente sugestão; ADR 0012).
+- Journal: persistir intenção **antes** de mutar; se não puder gravar, não aplicar. Comparar valores não prova titularidade:
+  seguir a tabela de reconciliação do ADR 0005; ambiguidade ⇒ conflito, preservar e bloquear o recurso.
 - A UI e a CLI nunca chamam porta mutante diretamente; dry-run nunca constrói adaptador mutante.
 
 ## Ambiente e dependências
@@ -55,8 +61,9 @@ aqui). Em caso de conflito, a especificação e as decisões do proprietário pr
 ## Privacidade
 
 - Não registrar linha de comando bruta, tokens, nomes de usuário, nomes de máquina, caminhos pessoais ou números de série.
-- Fontes e fixtures não podem conter dados pessoais; o empacotador bloqueia a geração se encontrar.
-- Evidências são sanitizadas pelo empacotador; revisar `evidence/` antes de entregar.
+- Fontes, fixtures, nomes de arquivo, resumo e histórico do diff não podem conter dados pessoais nem segredos; o empacotador
+  bloqueia (ou exclui o diff com justificativa). Segredos/e-mails de teste são montados em tempo de execução.
+- Evidências são redigidas estruturalmente (XML/JSON) e validadas; imagens não entram sem seleção explícita.
 
 ## Convenções técnicas
 

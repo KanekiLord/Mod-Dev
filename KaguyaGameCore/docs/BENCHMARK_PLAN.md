@@ -49,7 +49,26 @@ distance, VSync e limite de FPS. Percurso/câmera repetível. Cenários separado
 sem shader vs. shader idêntico. Registrar Java, `-Xmx`, driver e hardware. Experimentos de heap (ex.: 6/8/10 GB) só como
 sugestão controlada, sem alterar o launcher sem aprovação e backup.
 
-## Metas provisórias de overhead do KGC (§10.2) — objetivos, não medições
+## Orçamento de medição do próprio KGC por recurso (§10.2 v1.1, KGC-007)
 
-Agente ocioso < 1% CPU médio e < 80 MB working set privado; sessão headless < 2% e < 150 MB; UI aberta < 250 MB
-agregados. Medir na máquina de referência; se ultrapassar, explicar, perfilar e ajustar antes do release.
+Medir **agente + UI + coletores + processos auxiliares** (inclusive processos filhos e ferramentas externas como PresentMon),
+nunca só o executável principal, e registrar cada cenário separadamente. Valores são **metas provisórias**, não medições;
+a linha de base é estabelecida antes dos gates que introduzirem coletores persistentes (Fase 1/4) ou UI (Fase 5).
+
+| Recurso | Métrica | Fonte prevista | Ocioso | Sessão headless | UI aberta | Benchmark |
+|---|---|---|---|---|---|---|
+| CPU | % médio do total e pico por núcleo lógico | `GetProcessTimes` de todos os processos KGC | < 1% | < 2% | linha de base | informado à parte |
+| RAM | working set privado agregado, private bytes, commit | `GetProcessMemoryInfo` | < 80 MB | < 150 MB | < 250 MB | informado à parte |
+| GPU | utilização por engine atribuída aos processos KGC (sem somar engines indevidamente) | PDH `GPU Engine` por PID/LUID | ≈ 0 (sem render) | ≈ 0 | linha de base a definir na Fase 5 | informado à parte |
+| VRAM | memória dedicada e compartilhada por adaptador dos processos KGC | PDH `GPU Process Memory` / DXGI | ≈ 0 | ≈ 0 | linha de base a definir na Fase 5 | informado à parte |
+| Armazenamento — volume | bytes persistidos (journal, logs, perfis, capturas) por hora e total retido | tamanho dos diretórios KGC | linha de base | ≤ limites do journal (ADR 0005) + rotação de logs | idem | volume da captura declarado |
+| Armazenamento — escrita | bytes escritos/s e operações de escrita | contadores de I/O por processo | linha de base | linha de base | linha de base | informado à parte |
+| Armazenamento — flush | latência de `FlushFileBuffers` do journal (mediana, p95, p99) e número de flushes | instrumentação do journal | — | p95 a medir em SSD e HDD separadamente | idem | — |
+| Processos auxiliares | contagem e consumo de cada processo filho/externo | inventário próprio | todos somados nas linhas acima | idem | idem | idem |
+
+Cenários: (1) ocioso sem jogo, (2) sessão headless com jogo e sem UI, (3) UI aberta com dashboard, (4) captura de benchmark.
+Se a meta for ultrapassada: explicar, perfilar e ajustar a arquitetura antes do release. Não mover consumo para
+processos filhos. Coletor caro deve ser desativado automaticamente de forma observável.
+
+O empacotador de revisão (ferramenta de desenvolvimento) também tem orçamento explícito: até 2000 arquivos e 64 MiB não
+compactados por pacote, verificado durante a leitura (ADR 0009).

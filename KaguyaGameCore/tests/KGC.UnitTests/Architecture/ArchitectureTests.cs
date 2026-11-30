@@ -27,6 +27,15 @@ public sealed class ArchitectureTests
         [.. assembly.GetReferencedAssemblies().Select(a => a.Name!).Where(n => n.StartsWith("KGC.", StringComparison.Ordinal)).Order(StringComparer.Ordinal)];
 
     [Fact]
+    public void SomenteAcoesReversiveisSaoRepresentaveis_KGC006()
+    {
+        // Fechar aplicativos é sugestão informativa, não ação do executor (Plano Mestre v1.1 §4.3).
+        Assert.Equal(["SetPowerPlan", "SetProcessEcoQoS", "SetProcessPriority"], Enum.GetNames<KGC.Domain.Actions.ActionKind>().Order(StringComparer.Ordinal));
+        Assert.Equal(["CompareAndRestore"], Enum.GetNames<KGC.Domain.Actions.RollbackCapability>());
+        Assert.Null(typeof(KGC.Domain.Profiles.GameProfile).GetProperty("AllowAppClose"));
+    }
+
+    [Fact]
     public void DependenciasSaoUnidirecionais()
     {
         Assert.Empty(KgcReferences(Domain));

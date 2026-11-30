@@ -5,28 +5,34 @@ public enum DenialReason
 {
     // Proteção do sistema (precedência máxima)
     MissingTarget,
+    RequiredAttributeMissing,
     IdentityMismatch,
+    IdentityContextMismatch,
     KgcComponent,
     ProtectedCategory,
     ProtectedName,
+    CategoryNotVerified,
     OtherSession,
     NotOwnedByCurrentUser,
     ElevatedOrUnknownElevation,
     InsufficientAccess,
+    PreviousStateUnknown,
+    ObservedStateMismatch,
     ForbiddenState,
+    UnauthorizedStateTransition,
     ActionNotEnabled,
 
     // Veto explícito do usuário
     UserVeto,
     PreservedApp,
 
-    // Perfil do jogo
+    // Perfil do jogo e sessão
     DiagnosticMode,
     ModeDoesNotAllow,
+    NoConfirmedSession,
     NotAuthorizedByProfile,
     AntiCheatNotCleared,
     AntiCheatPresent,
-    PreviousStateUnknown,
 }
 
 /// <summary>Decisão da política de segurança sobre uma proposta.</summary>

@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 1,
+  "project": "Kaguya Game Core",
+  "auditDateUtc": "2026-11-30",
+  "phase": "00",
+  "revision": "01",
+  "scope": "Preparação, revisão integral do plano e triagem estática direcionada do pacote",
+  "status": "REPROVADA",
+  "planStatus": "APROVADA COM RESSALVAS",
+  "independentExecutionStatus": "BLOQUEADA POR FALTA DE EVIDÊNCIAS",
+  "zipSha256": "6ac2887d4abbef93330e854ff55b6cdbef085f3472672819fefcaa497b824a72",
+  "planSha256": "3c01e66d5104ec7d14d26b52b9047c1cc983cc868208efcedbb5e3d8e9247dc3",
+  "declaredCommit": "587be4e407ccc54454ba2ad7ab48eeb445c011fc",
+  "verification": {
+    "externalHashMatches": true,
+    "zipCrc": "PASS",
+    "archiveEntries": 154,
+    "manifestEntriesVerified": 153,
+    "junit": {
+      "status": "FAIL",
+      "invalidReports": 2
+    },
+    "producerReportedBuild": "PASS",
+    "producerReportedTests": {
+      "passed": 198,
+      "failed": 0,
+      "skipped": 0
+    },
+    "independentBuild": "NOT_RUN",
+    "independentProjectTests": "NOT_RUN",
+    "nativeWindowsValidation": "NOT_RUN",
+    "benchmarks": "NOT_RUN",
+    "fullImplementationReviewComplete": false
+  },
+  "openFindings": {
+    "P0": [],
+    "P1": [
+      "KGC-001",
+      "KGC-003",
+      "KGC-004",
+      "KGC-005",
+      "KGC-006"
+    ],
+    "P2": [
+      "KGC-002",
+      "KGC-007",
+      "KGC-008"
+    ],
+    "P3": []
+  },
+  "nextPhase": "01",
+  "nextPhaseAuthorized": true,
+  "ownerAuthorizationRequired": true,
+  "masterPlanUpdated": true,
+  "mainSourceModified": false,
+  "ownerAuthorizationGrantedUtcDate": "2026-11-30",
+  "nextPhaseTechnicallyCleared": false,
+  "nextPhaseBlockingCondition": "Revalidação técnica da Fase 00 Rev. 02",
+  "currentMasterPlanVersion": "1.1",
+  "currentMasterPlanPath": "Kaguya_Game_Core_Plano_Mestre.md",
+  "currentMasterPlanSha256": "09bd4779bb1af2e113a7a57c2db7a8f09e30bac037309f04c44ea0bf75c65b11"
+}

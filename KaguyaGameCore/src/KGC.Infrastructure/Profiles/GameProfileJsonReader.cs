@@ -8,7 +8,8 @@ namespace KGC.Infrastructure.Profiles;
 
 /// <summary>
 /// Leitura e validação de perfis. Importar um perfil nunca concede privilégios: o perfil apenas
-/// declara intenções, e a política de segurança continua decidindo cada ação.
+/// declara intenções, e a política de segurança continua decidindo cada ação. O campo "allowAppClose"
+/// deixou de existir (KGC-006): por ser propriedade desconhecida, é rejeitado.
 /// </summary>
 public static partial class GameProfileJsonReader
 {
@@ -70,11 +71,6 @@ public static partial class GameProfileJsonReader
         if (doc.PowerPlanGuid == Guid.Empty)
         {
             errors.Add("powerPlanGuid vazio; use null para não alterar o plano de energia");
-        }
-
-        if (doc.AllowAppClose && doc.Mode < ProfileMode.Extremo)
-        {
-            errors.Add("allowAppClose exige modo Extremo ou Console");
         }
 
         if (doc.AllowedBackgroundActions.Count > MaxListEntries)
@@ -139,7 +135,6 @@ public static partial class GameProfileJsonReader
             AllowedBackgroundActions = rules,
             ProtectedApps = [.. doc.ProtectedApps],
             AdaptiveActionsEnabled = doc.AdaptiveActionsEnabled,
-            AllowAppClose = doc.AllowAppClose,
             AntiCheat = doc.AntiCheat,
         });
     }

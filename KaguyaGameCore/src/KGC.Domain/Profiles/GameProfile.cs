@@ -66,7 +66,5 @@ public sealed record GameProfile
 
     public required bool AdaptiveActionsEnabled { get; init; }
 
-    public required bool AllowAppClose { get; init; }
-
     public required AntiCheatStatus AntiCheat { get; init; }
 }
