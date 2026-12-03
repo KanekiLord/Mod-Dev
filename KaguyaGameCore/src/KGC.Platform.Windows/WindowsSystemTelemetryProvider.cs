@@ -31,6 +31,7 @@ public sealed class WindowsSystemTelemetryProvider : ITelemetryProvider, IDispos
     {
         ArgumentNullException.ThrowIfNull(clock);
         this.clock = clock;
+        previousTimes = ReadSystemTimes(); // base da CPU total, independente da PDH
         var status = NativeMethods.PdhOpenQuery(null, 0, out var opened);
         if (status != 0)
         {
@@ -56,7 +57,6 @@ public sealed class WindowsSystemTelemetryProvider : ITelemetryProvider, IDispos
 
         // coleta inicial: estabelece a base das taxas (o valor desta coleta nunca é exibido)
         _ = NativeMethods.PdhCollectQueryData(query);
-        previousTimes = ReadSystemTimes();
     }
 
     public string Name => SourceName;
