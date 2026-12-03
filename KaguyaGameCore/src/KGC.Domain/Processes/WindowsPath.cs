@@ -93,6 +93,14 @@ public sealed class WindowsPath : IEquatable<WindowsPath>
     public static WindowsPath Parse(string raw) =>
         TryParse(raw, out var path, out var error) ? path : throw new FormatException($"Caminho inválido: {error}.");
 
+    /// <summary>Verdadeiro se este caminho está DENTRO do diretório informado (prefixo por segmento, sem diferenciar maiúsculas).</summary>
+    public bool IsUnder(WindowsPath directory)
+    {
+        ArgumentNullException.ThrowIfNull(directory);
+        var prefix = directory.Value.EndsWith('\\') ? directory.Value : directory.Value + "\\";
+        return Value.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+    }
+
     public bool Equals(WindowsPath? other) =>
         other is not null && string.Equals(Value, other.Value, StringComparison.OrdinalIgnoreCase);
 

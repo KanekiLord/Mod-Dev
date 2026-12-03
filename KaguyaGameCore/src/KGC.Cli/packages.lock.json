@@ -11,7 +11,7 @@
       "kgc.application": {
         "type": "Project",
         "dependencies": {
-          "KGC.Domain": "[0.0.1, )"
+          "KGC.Domain": "[0.0.3, )"
         }
       },
       "kgc.domain": {
@@ -20,7 +20,13 @@
       "kgc.infrastructure": {
         "type": "Project",
         "dependencies": {
-          "KGC.Application": "[0.0.1, )"
+          "KGC.Application": "[0.0.3, )"
+        }
+      },
+      "kgc.platform.windows": {
+        "type": "Project",
+        "dependencies": {
+          "KGC.Application": "[0.0.3, )"
         }
       }
     }

@@ -6,7 +6,7 @@ using KGC.Application.Ports;
 namespace KGC.UnitTests.Architecture;
 
 /// <summary>
-/// Provas estruturais da Fase 0: dependências unidirecionais, ausência de P/Invoke, ausência de
+/// Provas estruturais (Fases 0 e 1): dependências unidirecionais, ausência de P/Invoke fora de KGC.Platform.Windows, ausência de
 /// implementações de portas mutantes e ausência de referências a APIs .NET que alteram processos,
 /// registro ou serviços nos assemblies do produto.
 /// </summary>
@@ -41,7 +41,8 @@ public sealed class ArchitectureTests
         Assert.Empty(KgcReferences(Domain));
         Assert.Equal(["KGC.Domain"], KgcReferences(ApplicationLayer));
         Assert.DoesNotContain("KGC.Cli", KgcReferences(Infrastructure));
-        Assert.DoesNotContain(KgcReferences(Cli), n => n.Contains("Platform", StringComparison.Ordinal));
+        // Fase 1 (ADR 0013): a CLI é raiz de composição e pode referenciar SOMENTE a plataforma somente leitura.
+        Assert.Equal(["KGC.Application", "KGC.Domain", "KGC.Infrastructure", "KGC.Platform.Windows"], KgcReferences(Cli));
     }
 
     [Theory]

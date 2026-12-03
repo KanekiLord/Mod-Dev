@@ -9,7 +9,7 @@ internal static class DoctorCommand
 {
     public static Command Create(TextWriter stdout)
     {
-        var json = new Option<bool>("--json") { Description = "Saída em JSON (contrato estável, schemaVersion 1)." };
+        var json = new Option<bool>("--json") { Description = "Saída em JSON (contrato estável, schemaVersion 2)." };
         var command = new Command("doctor", "Diagnóstico somente leitura do runtime e das capacidades desta versão.") { json };
         command.SetAction(parseResult =>
         {
@@ -39,10 +39,17 @@ internal static class DoctorCommand
             ? string.Create(inv, $"Memória:        {mem / (1024.0 * 1024 * 1024):F1} GiB visíveis ao runtime")
             : "Memória:        N/D");
         w.WriteLine($"Modo:           {r.Safety.Mode}; adaptadores mutantes registrados: {r.Safety.MutatingAdaptersRegistered}");
+        w.WriteLine($"Elevado:        {(r.Safety.Elevated switch { true => "sim", false => "não", null => "?" })} — {r.Safety.ElevationNote}");
         w.WriteLine("Capacidades:");
         foreach (var c in r.Capabilities)
         {
             w.WriteLine($"  - {c.Name,-30} {c.Status,-16} {c.Detail}");
+        }
+
+        w.WriteLine("Sondagens:");
+        foreach (var p in r.Probes)
+        {
+            w.WriteLine($"  - {p.Name,-30} {p.Status,-16} {p.Detail}");
         }
 
         foreach (var note in r.Notes)

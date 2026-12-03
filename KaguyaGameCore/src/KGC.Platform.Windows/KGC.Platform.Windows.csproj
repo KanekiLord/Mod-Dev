@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Fase 1: acesso nativo SOMENTE LEITURA ao Windows (ADR 0013). Alvo net10.0 com [SupportedOSPlatform("windows")] nas
+    classes nativas: compila em qualquer SO, só executa no Windows (o analisador CA1416 exige guarda de plataforma).
+    Nenhuma API mutante: as entradas P/Invoke permitidas são verificadas por teste de arquitetura.
+  -->
+  <PropertyGroup>
+    <RootNamespace>KGC.Platform.Windows</RootNamespace>
+    <AssemblyName>KGC.Platform.Windows</AssemblyName>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Testes de arquitetura e de layout inspecionam as declarações nativas internas. -->
+    <InternalsVisibleTo Include="KGC.UnitTests" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\KGC.Application\KGC.Application.csproj" />
+  </ItemGroup>
+</Project>

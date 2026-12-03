@@ -20,6 +20,7 @@ public enum MetricUnit
     Celsius,
     Watts,
     Count,
+    CountPerSecond,
     FramesPerSecond,
 }
 

@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- CLI da Fase 0: somente 'doctor' (inofensivo) e 'plan' em modo dry-run sobre fixture sintética. -->
+  <!-- CLI da Fase 1: doctor, inventory, sensors e plan em dry-run (fixture ou inventário real). Tudo somente leitura. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <RootNamespace>KGC.Cli</RootNamespace>
@@ -8,6 +8,7 @@
   <ItemGroup>
     <ProjectReference Include="..\KGC.Application\KGC.Application.csproj" />
     <ProjectReference Include="..\KGC.Infrastructure\KGC.Infrastructure.csproj" />
+    <ProjectReference Include="..\KGC.Platform.Windows\KGC.Platform.Windows.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="System.CommandLine" />

@@ -19,6 +19,7 @@
     <ProjectReference Include="..\..\src\KGC.Application\KGC.Application.csproj" />
     <ProjectReference Include="..\..\src\KGC.Infrastructure\KGC.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\KGC.Cli\KGC.Cli.csproj" />
+    <ProjectReference Include="..\..\src\KGC.Platform.Windows\KGC.Platform.Windows.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="..\fixtures\*.json" Link="fixtures\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

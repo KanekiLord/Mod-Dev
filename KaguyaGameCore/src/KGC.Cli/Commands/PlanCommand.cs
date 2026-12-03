@@ -1,7 +1,10 @@
 using System.CommandLine;
 using KGC.Application.Detection;
+using KGC.Application.Inventory;
 using KGC.Application.Planning;
+using KGC.Application.Ports;
 using KGC.Cli.Output;
+using KGC.Domain.Processes;
 using KGC.Domain.Safety;
 using KGC.Infrastructure.Fixtures;
 using KGC.Infrastructure.Profiles;
@@ -10,25 +13,32 @@ using KGC.Infrastructure.Time;
 namespace KGC.Cli.Commands;
 
 /// <summary>
-/// 'kgc plan --dry-run --snapshot &lt;fixture&gt; --profile &lt;perfil&gt;'. Na Fase 0 o único inventário
-/// disponível é a fixture sintética; o inventário real é escopo da Fase 1. Nenhum adaptador mutante
-/// é construído neste comando.
+/// 'kgc plan --dry-run --profile &lt;perfil&gt; (--snapshot &lt;fixture&gt; | --live)'. A fixture é sintética; '--live'
+/// usa o inventário real somente leitura da Fase 1 (Windows). Nenhum adaptador mutante é construído neste comando.
 /// </summary>
 internal static class PlanCommand
 {
     public static Command Create(TextWriter stdout, TextWriter stderr)
     {
         var dryRun = new Option<bool>("--dry-run") { Description = "Obrigatório: apenas planeja, nunca executa." };
-        var snapshot = new Option<FileInfo>("--snapshot") { Description = "Instantâneo sintético de processos (JSON, schemaVersion 1).", Required = true };
+        var snapshot = new Option<FileInfo>("--snapshot") { Description = "Instantâneo sintético de processos (JSON, schemaVersion 1)." };
+        var live = new Option<bool>("--live") { Description = "Usa o inventário real somente leitura (exige Windows)." };
         var profile = new Option<FileInfo>("--profile") { Description = "Perfil de jogo (JSON, schemaVersion 1).", Required = true };
         var json = new Option<bool>("--json") { Description = "Saída em JSON (contrato estável, schemaVersion 2)." };
 
-        var command = new Command("plan", "Planeja ações para um perfil sem executá-las (dry-run).") { dryRun, snapshot, profile, json };
+        var command = new Command("plan", "Planeja ações para um perfil sem executá-las (dry-run).") { dryRun, snapshot, live, profile, json };
+        command.Validators.Add(r =>
+        {
+            if ((r.GetValue(snapshot) is null) == !r.GetValue(live))
+            {
+                r.AddError("Informe exatamente uma origem: --snapshot <fixture> ou --live.");
+            }
+        });
         command.SetAction(async (parseResult, cancellationToken) =>
         {
             if (!parseResult.GetValue(dryRun))
             {
-                await stderr.WriteLineAsync("Erro: a Fase 0 só permite planejamento com --dry-run. Nenhuma ação real está disponível.").ConfigureAwait(false);
+                await stderr.WriteLineAsync("Erro: esta versão só permite planejamento com --dry-run. Nenhuma ação real está disponível.").ConfigureAwait(false);
                 return KgcCli.ExitUsage;
             }
 
@@ -39,16 +49,52 @@ internal static class PlanCommand
                 return KgcCli.ExitInvalidInput;
             }
 
-            var inventoryResult = FixtureProcessInventory.Load(parseResult.GetRequiredValue(snapshot).FullName);
-            if (!inventoryResult.IsSuccess)
+            IProcessInventory inventory;
+            IReadOnlyList<ProcessIdentity> kgcProcesses = [];
+            if (parseResult.GetValue(live))
             {
-                await WriteErrorsAsync(stderr, "instantâneo", inventoryResult.Errors).ConfigureAwait(false);
-                return KgcCli.ExitInvalidInput;
+                if (!OperatingSystem.IsWindows())
+                {
+                    await stderr.WriteLineAsync("Indisponível: --live exige Windows. Nesta plataforma use --snapshot <fixture>.").ConfigureAwait(false);
+                    return KgcCli.ExitUnsupportedPlatform;
+                }
+
+                try
+                {
+                    var diagnostics = WindowsDiagnostics.Create();
+                    inventory = new NativeProcessInventory(diagnostics.Assembler, WindowsDiagnostics.Source);
+                    kgcProcesses = diagnostics.OwnIdentity() is { } own ? [own] : [];
+                }
+                catch (InventoryUnavailableException ex)
+                {
+                    await stderr.WriteLineAsync($"Inventário indisponível: {ex.Message}").ConfigureAwait(false);
+                    return KgcCli.ExitUnavailable;
+                }
+            }
+            else
+            {
+                var inventoryResult = FixtureProcessInventory.Load(parseResult.GetValue(snapshot)!.FullName);
+                if (!inventoryResult.IsSuccess)
+                {
+                    await WriteErrorsAsync(stderr, "instantâneo", inventoryResult.Errors).ConfigureAwait(false);
+                    return KgcCli.ExitInvalidInput;
+                }
+
+                inventory = inventoryResult.Value!;
             }
 
             var planner = new DryRunActionPlanner(new ManualPathGameDetector(), new DefaultSafetyPolicy(), new SystemClock());
-            var useCase = new PlanDryRunUseCase(inventoryResult.Value!, planner);
-            var plan = await useCase.ExecuteAsync(profileResult.Value!, kgcProcesses: [], userVetoes: [], cancellationToken).ConfigureAwait(false);
+            var useCase = new PlanDryRunUseCase(inventory, planner);
+            ActionPlan plan;
+            try
+            {
+                plan = await useCase.ExecuteAsync(profileResult.Value!, kgcProcesses, userVetoes: [], cancellationToken).ConfigureAwait(false);
+            }
+            catch (InventoryUnavailableException ex)
+            {
+                await stderr.WriteLineAsync($"Inventário indisponível: {ex.Message}").ConfigureAwait(false);
+                return KgcCli.ExitUnavailable;
+            }
 
             var output = PlanOutput.From(plan);
             if (parseResult.GetValue(json))

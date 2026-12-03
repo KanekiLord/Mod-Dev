@@ -3,12 +3,17 @@ using KGC.Cli.Commands;
 
 namespace KGC.Cli;
 
-/// <summary>Ponto de entrada testável da CLI. Códigos de saída: 0 sucesso, 1 entrada inválida, 2 uso incorreto.</summary>
+/// <summary>
+/// Ponto de entrada testável da CLI. Códigos de saída: 0 sucesso, 1 entrada inválida, 2 uso incorreto,
+/// 3 plataforma sem suporte ao recurso (por exemplo, inventário real fora do Windows), 4 leitura do sistema indisponível.
+/// </summary>
 public static class KgcCli
 {
     public const int ExitOk = 0;
     public const int ExitInvalidInput = 1;
     public const int ExitUsage = 2;
+    public const int ExitUnsupportedPlatform = 3;
+    public const int ExitUnavailable = 4;
 
     public static int Run(string[] args, TextWriter stdout, TextWriter stderr)
     {
@@ -17,8 +22,10 @@ public static class KgcCli
         ArgumentNullException.ThrowIfNull(stderr);
 
         var root = new RootCommand(
-            "Kaguya Game Core — CLI da Fase 0 (Fundação). Somente leitura: nenhum comando desta versão altera o sistema.");
+            "Kaguya Game Core — CLI da Fase 1 (Diagnóstico). Somente leitura: nenhum comando desta versão altera o sistema.");
         root.Subcommands.Add(DoctorCommand.Create(stdout));
+        root.Subcommands.Add(InventoryCommand.Create(stdout, stderr));
+        root.Subcommands.Add(SensorsCommand.Create(stdout, stderr));
         root.Subcommands.Add(PlanCommand.Create(stdout, stderr));
 
         var parseResult = root.Parse(args);

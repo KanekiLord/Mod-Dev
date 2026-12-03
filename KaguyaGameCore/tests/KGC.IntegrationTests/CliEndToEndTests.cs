@@ -171,4 +171,80 @@ public sealed class CliEndToEndTests
         Assert.Contains("entrada sintética", output, StringComparison.Ordinal);
         Assert.Contains("executadas: 0", output, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void Doctor_Json_Fase1_DeclaraEscopoDoInteropESondagens()
+    {
+        var (code, output, _) = Run("doctor", "--json");
+
+        Assert.Equal(KgcCli.ExitOk, code);
+        using var doc = JsonDocument.Parse(output);
+        var root = doc.RootElement;
+        Assert.Equal(2, root.GetProperty("schemaVersion").GetInt32());
+        Assert.Equal("01-diagnostico", root.GetProperty("phase").GetString());
+        Assert.Contains("PROCESS_QUERY_LIMITED_INFORMATION", root.GetProperty("safety").GetProperty("nativeInteropScope").GetString(), StringComparison.Ordinal);
+        var probes = root.GetProperty("probes").EnumerateArray().ToList();
+        Assert.NotEmpty(probes);
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.All(probes, p => Assert.Equal("NaoExecutado", p.GetProperty("status").GetString()));
+            Assert.Equal(JsonValueKind.Null, root.GetProperty("safety").GetProperty("elevated").ValueKind);
+        }
+    }
+
+    [Theory]
+    [InlineData("inventory")]
+    [InlineData("sensors")]
+    public void ComandosReais_ForaDoWindows_SaoIndisponiveisComCodigo3(string command)
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "verifica o comportamento fora do Windows");
+        var (code, output, err) = Run(command, "--json");
+
+        Assert.Equal(KgcCli.ExitUnsupportedPlatform, code);
+        Assert.Empty(output);
+        Assert.Contains("exige", err, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void PlanLive_ForaDoWindows_EhIndisponivelComCodigo3()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "verifica o comportamento fora do Windows");
+        var (code, _, err) = Run("plan", "--dry-run", "--live", "--profile", Fixture("profile-minecraft-gamer.json"));
+
+        Assert.Equal(KgcCli.ExitUnsupportedPlatform, code);
+        Assert.Contains("--live exige Windows", err, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void Plan_ExigeExatamenteUmaOrigem(bool withSnapshot, bool withLive)
+    {
+        var args = new List<string> { "plan", "--dry-run", "--profile", Fixture("profile-minecraft-gamer.json") };
+        if (withSnapshot)
+        {
+            args.AddRange(["--snapshot", Fixture("snapshot-sessao-minecraft.json")]);
+        }
+
+        if (withLive)
+        {
+            args.Add("--live");
+        }
+
+        var (code, _, err) = Run([.. args]);
+
+        Assert.Equal(KgcCli.ExitUsage, code);
+        Assert.Contains("exatamente uma origem", err, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("100")]
+    [InlineData("20000")]
+    public void Sensors_IntervaloForaDaFaixa_EhErroDeUso(string value)
+    {
+        var (code, _, err) = Run("sensors", "--interval-ms", value);
+
+        Assert.Equal(KgcCli.ExitUsage, code);
+        Assert.Contains("--interval-ms", err, StringComparison.Ordinal);
+    }
 }
