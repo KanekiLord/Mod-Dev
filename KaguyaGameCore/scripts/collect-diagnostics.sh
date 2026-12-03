@@ -13,16 +13,18 @@ dotnet "$KGC_ROOT/src/KGC.Cli/bin/Release/net10.0/kgc.dll" doctor --json > "$EVI
 # H-08: verificação de vulnerabilidades (consulta somente leitura à fonte nuget.org configurada em NuGet.config).
 {
   echo "\$ dotnet list KaguyaGameCore.sln package --vulnerable --include-transitive"
-  dotnet list "$KGC_ROOT/KaguyaGameCore.sln" package --vulnerable --include-transitive
-  echo "# exit=$?"
+  rc=0
+  dotnet list "$KGC_ROOT/KaguyaGameCore.sln" package --vulnerable --include-transitive || rc=$?
+  echo "# exit=$rc"
 } > "$EVID/vulnerable-packages.txt" 2>&1
 # Comandos reais da Fase 1: fora do Windows retornam código 3 sem simular resultado; a saída é registrada como evidência.
 for cmd in "inventory --json" "sensors --json"; do
   name="cli-${cmd%% *}.txt"
   {
     echo "\$ kgc $cmd"
-    dotnet "$KGC_ROOT/src/KGC.Cli/bin/Release/net10.0/kgc.dll" $cmd
-    echo "# exit=$?"
+    rc=0
+    dotnet "$KGC_ROOT/src/KGC.Cli/bin/Release/net10.0/kgc.dll" $cmd || rc=$?
+    echo "# exit=$rc"
   } > "$EVID/$name" 2>&1
 done
 echo "Diagnóstico gravado em $EVID (environment.json, dotnet-info.txt, vulnerable-packages.txt, cli-*.txt)."
