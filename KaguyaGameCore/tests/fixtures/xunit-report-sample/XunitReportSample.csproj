@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Projeto de AMOSTRA (fora da solução, nunca executado pelos scripts): gera relatórios CTRF e JUnit reais do xUnit
+    com um caso aprovado, um reprovado e um ignorado, usados como fixture do validador de relatórios (KGC-011).
+    Regeneração: ver README.md deste diretório.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>KGC.ReportSample</RootNamespace>
+    <NoWarn>$(NoWarn);CA1707;CA1515</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

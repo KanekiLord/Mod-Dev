@@ -1,6 +1,6 @@
 # Modelo de ameaças
 
-Versão: Fase 0 Rev 02 (revisado após a auditoria da Rev 01). Metodologia: STRIDE por fronteira de confiança, com foco em **dano acidental** (o KGC alterar o
+Versão: Fase 0 Rev 03 (revisado após as auditorias das Revs 01 e 02). Metodologia: STRIDE por fronteira de confiança, com foco em **dano acidental** (o KGC alterar o
 sistema errado) tanto quanto em adversários. Revisar a cada fase que adicione fronteira nova.
 
 ## Ativos
@@ -56,6 +56,15 @@ sistema errado) tanto quanto em adversários. Revisar a cada fase que adicione f
 | T25 | — | Ações de segundo plano aplicadas sem jogo em execução (ou com detecção ambígua) | Planejador só produz sugestões informativas; política nega `NoConfirmedSession` | Rev 02 ✔ (KGC-008) |
 | T26 | Tampering | Duas sessões KGC ou Agent e Recovery escrevendo o mesmo recurso; recurso global coordenado só com `Local\` | Matriz recurso/alcance/escritor (ADR 0005 §6), mutex de escritor, transferência por abandono, recurso global desativado até prova | Design Rev 02 (KGC-005); testes antes do gate real |
 | T27 | — | Fechamento de aplicativo perde estado do usuário | Fechamento não é ação representável; apenas sugestão | Rev 02 ✔ (KGC-006, teste de arquitetura) |
+| T28 | Tampering | Arquivo obrigatório substituído por link faz o manifesto carregar valor externo (versão) | Snapshot do commit; obrigatório excluído bloqueia; versão lida da entrada validada | Rev 03 ✔ (KGC-009) |
+| T29 | Tampering | Ancestral vinculado da raiz, do destino ou das evidências redireciona a leitura/escrita | Recusa de qualquer componente vinculado no caminho; verificação antes de descer | Rev 03 ✔ (KGC-009) |
+| T30 | Tampering | Troca de arquivo entre a checagem e a leitura (TOCTOU) | Fontes lidas de objetos do commit; evidências com verificação antes/depois | Rev 03 ✔ fontes; evidências: mitigado |
+| T31 | Tampering/DoS | Duas gerações no mesmo destino se sobrepõem; limpeza apaga arquivos alheios; publicação interrompida passa por completa | Mutex por destino, parciais por execução, marcador, estados consultáveis | Rev 03 ✔ (KGC-010) |
+| T32 | Repudiation | Relatório inválido, duplicado ou divergente gera `PASS` | Validação completa por documento e por par antes da agregação; bloqueio | Rev 03 ✔ (KGC-011) |
+| T33 | DoS | Saída do git ou catálogo ilimitados esgotam memória/tempo | Limites de bytes, prazo, drenagem do stderr, limite de enumeração | Rev 03 ✔ (KGC-013) |
+| T34 | Elevation | Candidato por caminho de outra sessão/dono/sem classificação vira sessão confirmada; confirmação incoerente habilita segundo plano | Confirmação única autorizável; coerência verificada pela política | Rev 03 ✔ (KGC-014) |
+| T35 | Tampering | Escrita fora da thread dona do mutex ou após perda da thread corrompe o journal | Thread escritora dedicada, `WriterToken` (thread + epoch), contrato de handoff | Design Rev 03 (KGC-015); testes THR-* antes do gate |
+| T36 | — | Plano de energia habilitado só por aviso, sem coordenação global | Portão estrutural na política | Rev 03 ✔ (KGC-015) |
 
 ## Riscos residuais conhecidos (Fase 0)
 
@@ -65,5 +74,5 @@ sistema errado) tanto quanto em adversários. Revisar a cada fase que adicione f
 - Varredura de segredos cobre formatos de alta confiança; não é um scanner completo.
 - Scripts PowerShell e o comportamento do empacotador no NTFS (junctions) não foram executados em Windows.
 - ABA em prioridade/EcoQoS é indetectável pelas APIs (ADR 0005 §5); a política de restauração depende da decisão D-01.
-- A verificação de links tem janela entre checagem e leitura (TOCTOU) no empacotador; aceitável para ferramenta de
-  desenvolvimento executada pelo próprio proprietário sobre seu checkout.
+- Evidências (fora do git) ainda têm janela entre checagem e leitura; a verificação antes/depois detecta troca de tipo,
+  tamanho ou data, mas não uma troca que preserve os três. Fontes não têm essa janela (snapshot do commit).

@@ -6,6 +6,14 @@ public sealed record SelectedFile(string RelativePath, string FullPath, long Siz
 /// <summary>Arquivo ou diretório excluído, com motivo.</summary>
 public sealed record Exclusion(string RelativePath, string Reason);
 
+/// <summary>Decisão sobre um caminho de fonte.</summary>
+public enum PathDecision
+{
+    Include,
+    Exclude,
+    Error,
+}
+
 /// <summary>
 /// Seleciona fontes por allowlist. Nunca segue links simbólicos/junctions (reparse points),
 /// nunca sai da raiz e reporta toda exclusão.
@@ -45,16 +53,21 @@ public static class SourceSelector
         ".pfx", ".p12", ".pem", ".key", ".snk", ".keystore", ".jks",
     };
 
-    public static (IReadOnlyList<SelectedFile> Files, IReadOnlyList<Exclusion> Exclusions, IReadOnlyList<string> Errors) Select(string projectRoot, long maxFileBytes)
+    /// <summary>
+    /// Modo sistema de arquivos (sem git): percorre só as raízes da allowlist, verificando cada diretório ANTES de descer
+    /// e parando ao atingir <paramref name="maxEntries"/> itens enumerados (selecionados + excluídos), KGC-013.
+    /// </summary>
+    public static (IReadOnlyList<SelectedFile> Files, IReadOnlyList<Exclusion> Exclusions, IReadOnlyList<string> Errors) Select(string projectRoot, long maxFileBytes, int maxEntries = int.MaxValue)
     {
         var root = Path.GetFullPath(projectRoot);
         var files = new List<SelectedFile>();
         var exclusions = new List<Exclusion>();
         var errors = new List<string>();
+        var budget = new EnumerationBudget(maxEntries);
 
-        if (IsReparsePoint(new DirectoryInfo(root)))
+        if (PathGuard.FindLinkedComponent(root) is { } linked)
         {
-            errors.Add("a raiz do projeto é link simbólico/junction/reparse point");
+            errors.Add($"a raiz do projeto (ou um ancestral) é {PathGuard.Describe(linked.Kind)}; informe o caminho canônico");
             return (files, exclusions, errors);
         }
 
@@ -72,6 +85,11 @@ public static class SourceSelector
                 continue;
             }
 
+            if (!budget.Take(errors))
+            {
+                return (files, exclusions, errors);
+            }
+
             Consider(root, info, files, exclusions, errors, maxFileBytes);
         }
 
@@ -84,13 +102,16 @@ public static class SourceSelector
                 continue;
             }
 
-            if (IsReparsePoint(info))
+            if (PathGuard.Classify(info) is var kind && kind != ReparseKind.None)
             {
-                errors.Add($"diretório de topo é link/reparse point: {dir}");
+                errors.Add($"diretório de topo é {PathGuard.Describe(kind)}: {dir}");
                 continue;
             }
 
-            Walk(root, info, files, exclusions, errors, maxFileBytes);
+            if (!Walk(root, info, files, exclusions, errors, maxFileBytes, budget))
+            {
+                break;
+            }
         }
 
         files.Sort((a, b) => string.CompareOrdinal(a.RelativePath, b.RelativePath));
@@ -98,7 +119,7 @@ public static class SourceSelector
         return (files, exclusions, errors);
     }
 
-    private static void Walk(string root, DirectoryInfo dir, List<SelectedFile> files, List<Exclusion> exclusions, List<string> errors, long maxFileBytes)
+    private static bool Walk(string root, DirectoryInfo dir, List<SelectedFile> files, List<Exclusion> exclusions, List<string> errors, long maxFileBytes, EnumerationBudget budget)
     {
         IEnumerable<FileSystemInfo> entries;
         try
@@ -108,15 +129,21 @@ public static class SourceSelector
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
             errors.Add($"não foi possível listar {Relative(root, dir.FullName)} ({ex.GetType().Name})");
-            return;
+            return true;
         }
 
         foreach (var entry in entries)
         {
-            var relative = Relative(root, entry.FullName);
-            if (IsReparsePoint(entry))
+            if (!budget.Take(errors))
             {
-                exclusions.Add(new Exclusion(relative, "link simbólico/junction/reparse point não é seguido"));
+                return false;
+            }
+
+            var relative = Relative(root, entry.FullName);
+            var kind = PathGuard.Classify(entry);
+            if (kind != ReparseKind.None)
+            {
+                exclusions.Add(new Exclusion(relative, $"{PathGuard.Describe(kind)} não é seguido"));
                 continue;
             }
 
@@ -128,39 +155,41 @@ public static class SourceSelector
                     continue;
                 }
 
-                Walk(root, sub, files, exclusions, errors, maxFileBytes);
+                // o diretório foi verificado acima (não vinculado) antes de descer
+                if (!Walk(root, sub, files, exclusions, errors, maxFileBytes, budget))
+                {
+                    return false;
+                }
             }
             else if (entry is FileInfo file)
             {
                 Consider(root, file, files, exclusions, errors, maxFileBytes);
             }
         }
+
+        return true;
     }
 
     private static void Consider(string root, FileInfo file, List<SelectedFile> files, List<Exclusion> exclusions, List<string> errors, long maxFileBytes)
     {
         var relative = Relative(root, file.FullName);
-        if (IsReparsePoint(file))
+        var kind = PathGuard.Classify(file);
+        if (kind != ReparseKind.None)
         {
-            exclusions.Add(new Exclusion(relative, "link simbólico/reparse point não é seguido"));
+            exclusions.Add(new Exclusion(relative, $"{PathGuard.Describe(kind)} não é seguido"));
             return;
         }
 
-        if (SecretExtensions.Contains(file.Extension))
+        var (decision, reason) = Classify(relative);
+        if (decision == PathDecision.Error)
         {
-            errors.Add($"possível material criptográfico encontrado e NÃO empacotado: {relative}");
+            errors.Add($"{reason}: {relative}");
             return;
         }
 
-        if (ExcludedExtensions.Contains(file.Extension))
+        if (decision == PathDecision.Exclude)
         {
-            exclusions.Add(new Exclusion(relative, $"extensão excluída ({file.Extension})"));
-            return;
-        }
-
-        if (ImageExtensions.Contains(file.Extension))
-        {
-            exclusions.Add(new Exclusion(relative, "imagem não selecionada (seleção explícita e controle de metadados não implementados)"));
+            exclusions.Add(new Exclusion(relative, reason));
             return;
         }
 
@@ -171,6 +200,49 @@ public static class SourceSelector
         }
 
         files.Add(new SelectedFile(relative, file.FullName, file.Length));
+    }
+
+    /// <summary>
+    /// Classifica um caminho relativo (separador '/') de arquivo comum pelas mesmas regras nos modos git e sistema de
+    /// arquivos: incluir, excluir com motivo ou erro (material criptográfico).
+    /// </summary>
+    public static (PathDecision Decision, string Reason) Classify(string relative)
+    {
+        if (string.IsNullOrWhiteSpace(relative) || relative.Contains('\\', StringComparison.Ordinal) || Path.IsPathRooted(relative))
+        {
+            return (PathDecision.Exclude, "caminho inválido");
+        }
+
+        var segments = relative.Split('/');
+        if (segments.Any(s => s.Length == 0 || s is "." or ".."))
+        {
+            return (PathDecision.Exclude, "caminho inválido");
+        }
+
+        if (segments[..^1].Any(ExcludedDirectoryNames.Contains))
+        {
+            return (PathDecision.Exclude, "diretório de build/cache/VCS");
+        }
+
+        if (segments.Length == 1 ? !AllowedRootFiles.Contains(relative) : !AllowedDirectories.Contains(segments[0]))
+        {
+            return (PathDecision.Exclude, "fora da allowlist");
+        }
+
+        var extension = Path.GetExtension(relative);
+        if (SecretExtensions.Contains(extension))
+        {
+            return (PathDecision.Error, "possível material criptográfico encontrado e NÃO empacotado");
+        }
+
+        if (ExcludedExtensions.Contains(extension))
+        {
+            return (PathDecision.Exclude, $"extensão excluída ({extension})");
+        }
+
+        return ImageExtensions.Contains(extension)
+            ? (PathDecision.Exclude, "imagem não selecionada (seleção explícita e controle de metadados não implementados)")
+            : (PathDecision.Include, string.Empty);
     }
 
     /// <summary>
@@ -199,8 +271,28 @@ public static class SourceSelector
         return segments.Length == 1 ? AllowedRootFiles.Contains(relative) : AllowedDirectories.Contains(segments[0]);
     }
 
-    internal static bool IsReparsePoint(FileSystemInfo info) =>
-        info.Attributes.HasFlag(FileAttributes.ReparsePoint) || info.LinkTarget is not null;
+    internal static bool IsReparsePoint(FileSystemInfo info) => PathGuard.Classify(info) != ReparseKind.None;
+
+    /// <summary>Limite de itens enumerados (KGC-013).</summary>
+    private sealed class EnumerationBudget(int max)
+    {
+        private int _count;
+
+        public bool Take(List<string> errors)
+        {
+            if (++_count <= max)
+            {
+                return true;
+            }
+
+            if (_count == max + 1)
+            {
+                errors.Add($"enumeração interrompida: mais de {max} itens sob a allowlist (limite de enumeração)");
+            }
+
+            return false;
+        }
+    }
 
     internal static string Relative(string root, string full)
     {

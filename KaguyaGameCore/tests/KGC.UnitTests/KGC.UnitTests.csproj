@@ -21,6 +21,7 @@
     <ProjectReference Include="..\..\src\KGC.Cli\KGC.Cli.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <Content Include="..\fixtures\**\*.json" Link="fixtures\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\fixtures\*.json" Link="fixtures\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\fixtures\reports\**\*" Link="fixtures\reports\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

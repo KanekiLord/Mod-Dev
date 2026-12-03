@@ -63,15 +63,32 @@ internal static class TestData
             AntiCheat = antiCheat,
         };
 
-    /// <summary>Contexto com sessão de jogo confirmada por padrão (o jogo de <see cref="Game"/>), salvo <paramref name="noSession"/>.</summary>
-    public static SafetyContext Context(GameProfile profile, ProcessIdentity? game = null, IReadOnlyList<string>? vetoes = null, IReadOnlyList<ProcessIdentity>? kgc = null, bool noSession = false) => new()
+    /// <summary>
+    /// Contexto com sessão de jogo confirmada por padrão (o jogo de <see cref="Game"/>), salvo <paramref name="noSession"/>.
+    /// A confirmação é construída pela fábrica do domínio: cenário inválido lança, nunca vira contexto sem sessão em silêncio.
+    /// </summary>
+    public static SafetyContext Context(
+        GameProfile profile,
+        ProcessIdentity? game = null,
+        IReadOnlyList<string>? vetoes = null,
+        IReadOnlyList<ProcessIdentity>? kgc = null,
+        bool noSession = false,
+        GlobalResourceGate? powerGate = null) => new()
+        {
+            Profile = profile,
+            Confirmation = noSession ? null : Confirm(profile, game ?? Game().Identity),
+            CurrentSessionId = UserSession,
+            KgcProcesses = kgc ?? [],
+            UserVetoes = vetoes ?? [],
+            PowerPlanGate = powerGate ?? GlobalResourceGate.Disabled,
+        };
+
+    public static SessionConfirmation Confirm(GameProfile profile, ProcessIdentity game, int currentSessionId = UserSession)
     {
-        Profile = profile,
-        ConfirmedGame = noSession ? null : game ?? Game().Identity,
-        CurrentSessionId = UserSession,
-        KgcProcesses = kgc ?? [],
-        UserVetoes = vetoes ?? [],
-    };
+        var snapshot = new ProcessSnapshot(game, game.ExecutablePath?.FileName ?? "jogo.exe", ProcessAccess.QueryAndSet, false, PriorityClass.Normal, null, ProcessCategory.UserApplication);
+        return SessionConfirmation.TryCreate(profile, snapshot, currentSessionId, out var reason)
+            ?? throw new InvalidOperationException("Cenário de teste inválido: " + reason);
+    }
 
     public static ActionProposal PriorityProposal(ProcessSnapshot target, PriorityClass desired) => new()
     {

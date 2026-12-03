@@ -30,6 +30,12 @@ padrão do xUnit inclui usuário e máquina no nome do arquivo.
 | KGC-008 sessão confirmada | `SemSessaoConfirmada_ZeroAcoesElegiveis_SomenteSugestoesInformativas` (não cadastrado, parado, ambíguo), `SessaoConfirmada_MantemRotaDasRegrasPermitidas`, `SegundoPlano_SemJogoConfirmado_Negado`, `Plan_DryRun_JogoAusente_ZeroElegiveis_SomenteInformativas_KGC008` |
 | KGC-001 privacidade em todos os canais do pacote | `ReviewPackagerAuditTests.Kgc001_*`: segredo em linha histórica do diff, diff limpo incluído, segredo em nome de fonte, segredo em nome de evidência excluída, segredo e dado pessoal no resumo, resumo fora de `docs/reviews/`, imagem não selecionada, entradas vinculadas (raiz, evidências, resumo, diretório do resumo) |
 | KGC-002 evidências em formato válido | `Kgc002_JUnitRedigido_EhXmlValido_PreservaCaracteresEspeciais_EContagensBatemComCtrf`, `Kgc002_ContagensJUnitECtrfDivergentes_ImpedemPublicacao`, `Kgc002_XmlInvalidoOuComDtd_ImpedePublicacao`, `Kgc002_JsonInvalido_ImpedePublicacao`, `Kgc002_EvidenciaUtf8ComBom_EhAceitaEPublicadaSemBom`, `Kgc002_RedatorXml_EscapaMarcadoresEmAtributos`; verificação externa com parser Python na evidência real |
+| KGC-009 snapshot e raízes | `ReviewPackagerRev03Tests.Kgc009_*`: fonte obrigatória vinculada (arquivos e versionada), evidências vinculadas, ancestral vinculado (raiz, evidências, destino), subdiretório vinculado não percorrido, snapshot do commit ignora a árvore de trabalho e a versão vem da entrada validada, snapshot exigido sem git, classificação de link simbólico; junction nativa (Windows, NOT_RUN aqui) |
+| KGC-010 publicação concorrente e interrompida | `Kgc010_ExecucoesIntercaladas_*`, `Kgc010_InterrupcaoEmCadaEtapa_*` (6 etapas), `Kgc010_FalhaDeES_EmCadaEtapa_*` (6 etapas), `Kgc010_SidecarAdulterado_EhCorrupt_*` |
+| KGC-011 validação de relatórios | `Kgc011_RelatorioRealDoXunit_ComCasoIgnorado_*` (fixture real com aprovado/reprovado/ignorado), `Kgc011_RelatorioInvalidoOuInconsistente_*` (13 defeitos), `Kgc011_AusenciaPlanejadaDeJUnit_*`, `Kgc011_ResumoComErroDeValidacao_*` |
+| KGC-013 limites de processo e enumeração | `Kgc013_SaidaIlimitada_*`, `Kgc013_PrazoExpirado_*`, `Kgc013_StderrVolumoso_*`, `Kgc013_DiffAcimaDoLimite_*`, `Kgc013_ListagemDoCommitAcimaDoLimite_*`, `Kgc013_CatalogoGrande_*` (arquivos, git, evidências) |
+| KGC-014 confirmação única | `ConfirmacaoDeOutroPerfil_*`, `ConfirmacaoDeOutraSessao_*`, `CandidatoNaoAutorizavel_NaoViraSessaoConfirmada` (6), `CandidatoPorCaminhoNaoAutorizavel_ZeroElegiveis_*` (3), `ConfirmacaoDoPlano_EhAMesmaUsadaPelaPolitica`, `Plan_DryRun_CandidatoSemClassificacaoPositiva_*` |
+| KGC-015 energia indisponível | `PlanoDeEnergia_PorPadrao_Indisponivel_*`, `PlanoDeEnergia_CoordenacaoProvadaSemAutorizacao_*`, `PlanoDeEnergia_PortaoAberto_DemaisRegrasContinuamValendo` |
 | KGC-007 orçamento agregado e saída parcial | `Kgc007_AcumuloAcimaDoLimiteDeBytes_*`, `Kgc007_AcumuloAcimaDoLimiteDeArquivos_Rejeitado`, `Kgc007_ZipAcimaDoLimite_NenhumArtefatoParcialResta`, `Kgc007_PacoteValido_TemChecksumReproduzivel` |
 | Precedência proteção > veto > perfil | `ProtecaoDoSistema_TemPrecedenciaSobreVeto`, `VetoDoUsuario_TemPrecedenciaSobrePerfil`, `AplicativoPreservado_...` |
 | Identidade / PID reutilizado | `ProcessIdentityTests`, `PidReutilizado_IdentidadeDivergente_Negado`, `PidReutilizado_NaoTocaNoOutroProcesso` |
@@ -43,31 +49,36 @@ padrão do xUnit inclui usuário e máquina no nome do arquivo.
 | Conflito / rollback repetido / alvo desaparecido | `FakeProcessSystemContractTests` (contrato do executor; real na Fase 3) |
 | Pacote de revisão íntegro e sem dados pessoais | `ReviewPackagerTests` |
 
-## Testes exigidos antes do gate de ações reais (KGC-004, KGC-005)
+## Testes exigidos antes do gate de ações reais (KGC-004, 005, 012, 015)
 
-Não existem na Fase 0 (não há journal nem executor). São critério de aceite da Fase 2 (simulados com adaptador falso) e da
-Fase 3 (VM autorizada, processo descartável próprio). Cada um verifica a ação **e** o registro de evidência no journal.
+Não existem na Fase 0 (não há journal nem executor). Critério de aceite da Fase 2 (simulados) e da Fase 3 (reais em VM
+autorizada, processo descartável próprio). Cada um verifica a decisão **e** o registro de evidência. Referência: ADR 0005.
 
-| ID | Cenário (ADR 0005 §4) | Resultado esperado |
+| Grupo | IDs | Cenários |
 |---|---|---|
-| REC-R1 | `Prepared` sem resultado, leitura = anterior | `Skipped (not-applied)`, nenhuma escrita |
-| REC-R2 | `Prepared` sem resultado, leitura = pretendido | `Conflict`, nenhuma restauração automática, recurso bloqueado, pedido de resolução |
-| REC-R3 | `Prepared` sem resultado, leitura = terceiro valor | `Conflict`, estado preservado |
-| REC-R4 | Alvo encerrado / PID reutilizado | `TargetGone`, processo novo intocado |
-| REC-R5 | `Applied`, leitura = pretendido, sem evidência externa | Conforme D-01 (até a decisão: oferta de restauração manual) |
-| REC-R6/R7/R8 | `Applied` com leitura = anterior / terceiro / pretendido com notificação externa | `AlreadyRestored` / `Conflict` / `Conflict` |
-| REC-R9/R10 | Falha da chamada; read-back inesperado | `Failed` + rollback do lote / `Uncertain` reclassificado |
-| REC-R11–R13 | Restauração interrompida (leitura = anterior / pretendido / terceiro) | `Restored` / repetir / `Conflict` |
-| REC-R14 | Cauda truncada e hash inválido na última linha | Linha descartada com evidência; `Prepared` anterior reconciliado |
-| REC-R15/R16 | Perda de sufixo (âncora à frente) / hash quebrado no meio | `Failed`, mutações bloqueadas, evidência preservada |
-| REC-R17 | Plano de energia original inexistente | Pendência registrada, configuração preservada |
-| REC-CAP | Disco cheio no `Prepared` / no registro de restauração | Sem mutação / reserva liberada e restauração concluída |
-| CON-1 | Duas sessões KGC e o Recovery tentam escrever o mesmo recurso | Nunca há duas escritas simultâneas (mutex de escritor) |
-| CON-2 | Escritor morre segurando o mutex | Recovery recebe abandono e assume; reconcilia antes de escrever |
-| CON-3 | Escritor travado (heartbeat expirado, mutex detido) | Recovery não escreve; mostra instruções |
-| CON-4 | Dois jogos reivindicam o mesmo recurso | Restauração somente quando a última referência é liberada |
-| CON-5 | Perfis conflitantes (proteção × redução; planos diferentes) | Proteção vence; estados diferentes ⇒ nenhuma mudança e conflito exibido |
-| CON-6 | Recurso global sem exclusão global provada | Ação permanece desativada |
+| Journal × âncora (§3) | JA-T, JA-A0 … JA-A10 | Entrada parcial final; corrupção no meio; estrutura inválida; âncora ausente sem journal, com só o cabeçalho e com registros; âncora à frente; coincidente com hash correto e incorreto; uma linha atrás com hash correto (Prepared não ancorado ⇒ `NotApplied`; resultado após intenção durável aceito) e incorreto; mais de uma linha atrás; resultado órfão; epoch decrescente |
+| Situação do alvo (§4.1) | TGT-DEAD, TGT-REUSED, TGT-INACCESSIBLE, TGT-UNDETERMINED | Morto ⇒ `TargetGone`; PID reutilizado ⇒ `TargetGone` sem tocar o novo; inacessível e indeterminado ⇒ pendência mantida, recurso bloqueado, nova tentativa |
+| Estado do alvo (§4.2) | REC-R1 … R3, R5 … R13, R17, REC-CAP | Como na Rev 02, sem os casos absorvidos por JA-*/TGT-*; capacidade insuficiente no avanço e na restauração |
+| Read-back (§4.3) | REC-RB | Escrita de terceiro entre leitura e escrita é sobrescrita (comportamento documentado, não detectado); read-back divergente ⇒ R10 |
+| Posse por thread (§6.2) | THR-LOSS, THR-ACTIVE, THR-HANDOFF, THR-STUCK, THR-TOKEN | Thread escritora morre com processo vivo (abandono, `RecoveryRequired`, fila descartada); worker ativo bloqueia o Recovery; handoff limpo (`WAIT_OBJECT_0`, último registro `Handoff`); escritor travado (heartbeat expirado, sem escrita do Recovery); escrita fora da thread dona ou com epoch antigo rejeitada |
+| Concorrência (§6.1) | CON-1 … CON-6 | Como na Rev 02 (duas sessões + Recovery, abandono, travamento, última referência, perfis conflitantes, recurso global desativado) |
+
+## Matriz de execução por fase e ambiente
+
+Cada grupo de testes com a fase em que é exigido, o ambiente onde roda e o estado **nesta revisão (Fase 00 Rev 03)**.
+
+| Grupo | Fase do gate | Ambiente exigido | Ambiente desta execução | Estado Rev 03 |
+|---|---|---|---|---|
+| Unitários de domínio/política/planejador (KGC-003, 008, 014, 015) | 0 | Qualquer (.NET 10) | Contêiner Linux x64, .NET SDK 10.0.404 | Executado — PASS |
+| Arquitetura (zero mutação, somente ações reversíveis) | 0 | Qualquer | Contêiner Linux | Executado — PASS |
+| Integração CLI (fixtures sintéticas) | 0 | Qualquer | Contêiner Linux | Executado — PASS |
+| Empacotador (KGC-001, 002, 007, 009, 010, 011, 013) | 0 | Qualquer; links simbólicos e `/bin/sh` em Unix | Contêiner Linux | Executado — PASS |
+| Empacotador — junction nativa | 0 | Windows | — | **NOT_RUN** (teste marcado como ignorado fora do Windows) |
+| Scripts `.ps1` | 0 | Windows (PowerShell) | — | **NOT_RUN** |
+| Inventário somente leitura real | 1 | Windows real ou VM, autorizado | — | Não iniciado (Fase 1) |
+| JA-*, TGT-*, REC-*, THR-*, CON-* simulados | 2 | Qualquer, adaptador falso | — | Não iniciado (Fase 2) |
+| JA-*, TGT-*, REC-*, THR-*, CON-* reais; smoke tests | 3 | VM Windows autorizada, processo descartável | — | Não iniciado (Fase 3) |
+| Benchmark A/B | 4/6/7 | Máquina de referência autorizada | — | Não iniciado |
 
 ## Pendente por fase (resumo)
 
@@ -86,6 +97,6 @@ Fase 3 (VM autorizada, processo descartável próprio). Cada um verifica a açã
 |---|---|
 | Qualquer teste em Windows | Ambiente de desenvolvimento é contêiner Linux em nuvem (ADR 0008) |
 | Scripts `.ps1` | PowerShell não disponível no ambiente; não instalado sem autorização |
-| Testes REC-*/CON-* | Dependem de journal/executor (Fases 2–3) |
-| Junctions NTFS no empacotador | Sem Windows; links simbólicos testados apenas em Linux |
+| Testes JA-*/TGT-*/REC-*/THR-*/CON-* | Dependem de journal/executor (Fases 2–3) |
+| Junction nativa no empacotador | Só existe no Windows (teste presente, ignorado fora dele) |
 | Cobertura de código | Ferramenta não instalada; cobertura é auxiliar (§10) |

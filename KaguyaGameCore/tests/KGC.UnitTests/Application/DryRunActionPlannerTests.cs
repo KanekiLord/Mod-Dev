@@ -60,6 +60,39 @@ public sealed class DryRunActionPlannerTests
         Assert.Contains(plan.Notes, n => n.Contains("sugestões informativas", StringComparison.Ordinal));
     }
 
+    public static TheoryData<string> CandidatosNaoConfirmaveis() => ["outra-sessao", "dono-desconhecido", "sem-classificacao"];
+
+    [Theory]
+    [MemberData(nameof(CandidatosNaoConfirmaveis))]
+    public void CandidatoPorCaminhoNaoAutorizavel_ZeroElegiveis_SessaoNaoConfirmada(string caso)
+    {
+        var candidate = caso switch
+        {
+            "outra-sessao" => TestData.Proc(5000, "jogo.exe", TestData.GamePath, session: 2),
+            "dono-desconhecido" => TestData.Proc(5000, "jogo.exe", TestData.GamePath, owner: ProcessOwnerKind.Unknown),
+            _ => TestData.Proc(5000, "jogo.exe", TestData.GamePath, category: ProcessCategory.Unverified),
+        };
+
+        var plan = Plan(TestData.Profile(), candidate, TestData.Browser());
+
+        Assert.Equal(GameDetectionStatus.CandidateNotAuthorizable, plan.Detection.Status);
+        Assert.Null(plan.Detection.Confirmation);
+        Assert.Single(plan.Detection.Candidates);
+        Assert.False(plan.SessionConfirmed);
+        Assert.DoesNotContain(plan.Actions, a => a.Disposition == PlanDisposition.EligibleAfterConsent);
+    }
+
+    [Fact]
+    public void ConfirmacaoDoPlano_EhAMesmaUsadaPelaPolitica()
+    {
+        var plan = Plan(TestData.Profile(), TestData.Game(), TestData.Browser());
+
+        Assert.True(plan.SessionConfirmed);
+        Assert.NotNull(plan.Detection.Confirmation);
+        Assert.Equal(plan.Detection.Confirmation!.Game, plan.Detection.Game);
+        Assert.Equal("perfil-teste", plan.Detection.Confirmation.ProfileId);
+    }
+
     [Fact]
     public void SessaoConfirmada_MantemRotaDasRegrasPermitidas()
     {

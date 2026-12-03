@@ -101,6 +101,30 @@ public sealed class CliEndToEndTests
     }
 
     [Fact]
+    public void Plan_DryRun_CandidatoSemClassificacaoPositiva_SessaoNaoConfirmada_KGC014()
+    {
+        var snapshot = File.ReadAllText(Fixture("snapshot-sessao-minecraft.json"))
+            .Replace("\"parentPid\": 4900, \"verifiedCategory\": \"UserApplication\"", "\"parentPid\": 4900, \"verifiedCategory\": \"Unverified\"", StringComparison.Ordinal);
+        Assert.Contains("\"parentPid\": 4900, \"verifiedCategory\": \"Unverified\"", snapshot, StringComparison.Ordinal);
+        var path = Path.Combine(Path.GetTempPath(), $"kgc-snapshot-{Guid.NewGuid():N}.json");
+        try
+        {
+            File.WriteAllText(path, snapshot);
+            var (code, output, _) = Run("plan", "--dry-run", "--json", "--snapshot", path, "--profile", Fixture("profile-minecraft-gamer.json"));
+
+            Assert.Equal(KgcCli.ExitOk, code);
+            using var doc = JsonDocument.Parse(output);
+            Assert.Equal("CandidateNotAuthorizable", doc.RootElement.GetProperty("gameDetection").GetString());
+            Assert.False(doc.RootElement.GetProperty("sessionConfirmed").GetBoolean());
+            Assert.Equal(0, doc.RootElement.GetProperty("summary").GetProperty("eligibleAfterConsent").GetInt32());
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void Plan_DryRun_ModoDiagnostico_TudoBloqueado()
     {
         var (code, output, _) = Run("plan", "--dry-run", "--json", "--snapshot", Fixture("snapshot-sessao-minecraft.json"), "--profile", Fixture("profile-diagnostico.json"));

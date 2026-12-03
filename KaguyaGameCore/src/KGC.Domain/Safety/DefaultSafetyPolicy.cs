@@ -77,8 +77,14 @@ public sealed class DefaultSafetyPolicy : ISafetyPolicy
             return SafetyDecision.Deny(DenialReason.DiagnosticMode, "Modo Diagnóstico: nenhuma alteração de estado.");
         }
 
-        var isConfirmedGame = context.ConfirmedGame is not null &&
-                              context.ConfirmedGame.VerifyForAuthorization(target.Identity) == IdentityVerification.Verified;
+        var confirmation = EvaluateConfirmation(context, out var inconsistent);
+        if (inconsistent is not null)
+        {
+            return inconsistent;
+        }
+
+        var isConfirmedGame = confirmation is not null &&
+                              confirmation.Game.VerifyForAuthorization(target.Identity) == IdentityVerification.Verified;
         var authorization = isConfirmedGame
             ? AuthorizeGameAction(proposal, profile)
             : AuthorizeBackgroundAction(proposal, target, context);
@@ -231,7 +237,7 @@ public sealed class DefaultSafetyPolicy : ISafetyPolicy
             return SafetyDecision.Deny(DenialReason.ModeDoesNotAllow, $"O modo {profile.Mode} não permite ações em aplicativos de segundo plano.");
         }
 
-        if (context.ConfirmedGame is null)
+        if (context.Confirmation is null)
         {
             return SafetyDecision.Deny(DenialReason.NoConfirmedSession, "Sem jogo confirmado: ações vinculadas à sessão são apenas sugestões informativas.");
         }
@@ -264,8 +270,34 @@ public sealed class DefaultSafetyPolicy : ISafetyPolicy
             : null;
     }
 
+    /// <summary>Confirmação única (KGC-014): precisa ser coerente com o perfil e a sessão avaliados.</summary>
+    private static SessionConfirmation? EvaluateConfirmation(SafetyContext context, out SafetyDecision? inconsistent)
+    {
+        inconsistent = null;
+        var confirmation = context.Confirmation;
+        if (confirmation is not null && !confirmation.IsConsistentWith(context.Profile, context.CurrentSessionId))
+        {
+            inconsistent = SafetyDecision.Deny(
+                DenialReason.InconsistentSessionConfirmation,
+                "Confirmação de sessão incoerente com o perfil, o caminho cadastrado, a sessão ou o dono avaliados: nenhuma ação é elegível.");
+        }
+
+        return confirmation;
+    }
+
     private static SafetyDecision EvaluatePowerPlan(ActionProposal proposal, SafetyContext context)
     {
+        // Recurso global: indisponível até coordenação provada no alcance real E autorização correspondente (KGC-015).
+        if (!context.PowerPlanGate.CoordinationProven)
+        {
+            return SafetyDecision.Deny(DenialReason.ResourceCoordinationNotProven, "Plano de energia indisponível: coordenação entre sessões ainda não provada (D-02).");
+        }
+
+        if (!context.PowerPlanGate.OwnerAuthorized)
+        {
+            return SafetyDecision.Deny(DenialReason.OwnerAuthorizationMissing, "Plano de energia indisponível: sem autorização do proprietário para o recurso global.");
+        }
+
         var profile = context.Profile;
         if (profile.Mode == ProfileMode.Diagnostico)
         {
@@ -277,7 +309,13 @@ public sealed class DefaultSafetyPolicy : ISafetyPolicy
             return SafetyDecision.Deny(DenialReason.ModeDoesNotAllow, $"O modo {profile.Mode} não altera o plano de energia.");
         }
 
-        if (context.ConfirmedGame is null)
+        EvaluateConfirmation(context, out var inconsistent);
+        if (inconsistent is not null)
+        {
+            return inconsistent;
+        }
+
+        if (context.Confirmation is null)
         {
             return SafetyDecision.Deny(DenialReason.NoConfirmedSession, "Sem jogo confirmado: plano de energia não é alterado.");
         }
@@ -294,7 +332,7 @@ public sealed class DefaultSafetyPolicy : ISafetyPolicy
 
         return observed == desired
             ? SafetyDecision.Deny(DenialReason.UnauthorizedStateTransition, "O plano de energia já é o desejado.")
-            : SafetyDecision.Allow("Plano de energia existente configurado no perfil. Recurso global: exige coordenação entre sessões (ADR 0005/0006) antes de qualquer execução real; requer consentimento.");
+            : SafetyDecision.Allow("Plano de energia existente configurado no perfil, com coordenação provada e autorizada; requer consentimento.");
     }
 
     private static bool MatchesAny(ProcessSnapshot target, IReadOnlyList<string> entries)

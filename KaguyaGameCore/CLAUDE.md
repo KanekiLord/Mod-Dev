@@ -64,6 +64,8 @@ conflito em `docs/HYPOTHESES.md`.
 - Fontes, fixtures, nomes de arquivo, resumo e histórico do diff não podem conter dados pessoais nem segredos; o empacotador
   bloqueia (ou exclui o diff com justificativa). Segredos/e-mails de teste são montados em tempo de execução.
 - Evidências são redigidas estruturalmente (XML/JSON) e validadas; imagens não entram sem seleção explícita.
+- Pacotes de revisão são gerados a partir do **commit** (snapshot verificável); o resumo da revisão precisa estar commitado
+  em `docs/reviews/`. Revisões publicadas são imutáveis; estado consultável com `--inspect`.
 
 ## Convenções técnicas
 

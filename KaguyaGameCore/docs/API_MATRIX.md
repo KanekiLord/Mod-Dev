@@ -40,15 +40,27 @@ Legenda de modo: **L** leitura · **M** mutação (exige journal, consentimento,
 | ETW / PresentMon (versão fixada) | 4 | L | Frametime externo, sem injeção | github.com/GameTechDev/PresentMon (licença e suporte OpenGL/Vulkan a verificar) | NOT_RUN |
 | NVML/NVAPI (opcional) | 4 | L | Temperatura/potência/frequência com capability probe | documentação NVIDIA (licença a verificar; GT 1030 sem suporte presumido) | NOT_RUN |
 
-## Garantias de reconciliação por API (KGC-004)
+## Garantias de reconciliação por API (KGC-004, KGC-012)
 
-Resumo do ADR 0005 §5 — a confirmar por capability probe antes de qualquer mutação real:
+Resumo do ADR 0005 §§4–5 — a confirmar por prova em VM antes de qualquer mutação real:
 
-| API | Compare-and-swap | Notificação de mudança | ABA detectável | Restauração automática |
-|---|---|---|---|---|
-| `SetPriorityClass` | Não | Não | Não | Pendente de D-01 (até lá, manual confirmada) |
-| `SetProcessInformation(ProcessPowerThrottling)` | Não | Não | Não | Pendente de D-01; só o bit EcoQoS |
-| `PowerSetActiveScheme` | Não | `PowerSettingRegisterNotification(GUID_ACTIVE_POWERSCHEME)` com o Agent vivo | Só com notificação contínua | Desativada até prova de exclusão global (D-02) |
+| API | Compare-and-swap | Notificação de mudança | ABA detectável | Read-back garante | Restauração automática |
+|---|---|---|---|---|---|
+| `SetPriorityClass` | Não | Não | Não | Só o valor no instante da leitura | Pendente de D-01 (até lá, manual confirmada) |
+| `SetProcessInformation(ProcessPowerThrottling)` | Não | Não | Não | Idem | Pendente de D-01; só o bit EcoQoS |
+| `PowerSetActiveScheme` | Não | `PowerSettingRegisterNotification(GUID_ACTIVE_POWERSCHEME)` só enquanto o Agent escuta; assíncrona, pode agrupar, não identifica o autor | Parcial | Idem | **Indisponível** (portão de recurso global, D-02) |
+
+Classificação do alvo na reconciliação (ADR 0005 §4.1): `OpenProcess` com `ERROR_INVALID_PARAMETER` e PID ausente da
+enumeração ⇒ morto; PID presente com criação diferente ⇒ reutilizado (morto); `ERROR_ACCESS_DENIED` ou atributos parciais ⇒
+inacessível/indeterminado (pendência, nunca `TargetGone`). Códigos a confirmar por capability probe na Fase 1.
+
+## APIs usadas pela ferramenta de empacotamento (não distribuída)
+
+| API | Uso | Plataforma | Estado |
+|---|---|---|---|
+| `System.Diagnostics.Process` | `git` somente leitura, com limite de bytes e prazo (`BoundedProcess`) | todas | Executado (Linux) |
+| `System.Threading.Mutex` nomeado | Uma geração por destino | todas | Executado (Linux) |
+| `FindFirstFileW` (`dwReserved0` = marca do reparse point) | Classificar junction nativa × link simbólico | Windows | **NOT_RUN** |
 
 ## APIs explicitamente fora de escopo
 

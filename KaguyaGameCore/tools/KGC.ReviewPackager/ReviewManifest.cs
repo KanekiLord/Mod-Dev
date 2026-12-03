@@ -11,8 +11,10 @@ public sealed record ReviewManifest(
     string? Commit,
     string? BaseCommit,
     bool? WorkingTreeDirty,
+    string SourceSnapshot,
     IReadOnlyList<ManifestFile> Files,
     TestSummary TestSummary,
+    TestReportsSection TestReports,
     IReadOnlyList<string> ExcludedCategories,
     IReadOnlyList<Exclusion> Exclusions,
     string Tool);
@@ -20,7 +22,7 @@ public sealed record ReviewManifest(
 public sealed record ManifestFile(string Path, long Size, string Sha256);
 
 /// <summary>
-/// Resumo de testes extraído de relatórios CTRF reais presentes nas evidências. Status: PASS, FAIL
-/// ou NOT_RUN (sem relatório). Source: arquivos de relatório usados.
+/// Resumo de testes agregado somente depois de todos os relatórios validados (KGC-011). Status: PASS, FAIL ou
+/// NOT_RUN (sem relatório). Relatório inválido impede a publicação. Source: CTRF usados.
 /// </summary>
 public sealed record TestSummary(string Status, int Total, int Passed, int Failed, int Skipped, int Other, IReadOnlyList<string> Source);

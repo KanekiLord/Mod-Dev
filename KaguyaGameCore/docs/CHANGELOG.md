@@ -2,6 +2,37 @@
 
 Formato baseado em Keep a Changelog. Versões do projeto seguem `Directory.Build.props`.
 
+## [0.0.3-fase00] — Fase 0, Revisão 03 — 2026-12-03
+
+Correções do plano de correção da Rev 02 (KGC-009 a KGC-015). Rastreabilidade em
+`docs/reviews/Fase_00_Rev_03/RASTREABILIDADE.md`.
+
+### Domínio e aplicação
+- KGC-014: `SessionConfirmation` (confirmação única, só por `TryCreate`), `GameDetectionStatus.CandidateNotAuthorizable`,
+  `GameDetectionResult.Confirmation`; `SafetyContext.Confirmation` substitui o antigo campo de jogo confirmado; política nega
+  tudo com confirmação incoerente (`InconsistentSessionConfirmation`).
+- KGC-015: `GlobalResourceGate` e `SafetyContext.PowerPlanGate` (desativado por padrão); motivos
+  `ResourceCoordinationNotProven` e `OwnerAuthorizationMissing`.
+
+### Empacotador de revisão
+- KGC-009: snapshot do commit (`sourceSnapshot` no manifesto), `PathGuard` (componentes vinculados em raízes e
+  ancestrais; classificação de junction nativa no Windows), obrigatório excluído bloqueia, versão da entrada validada,
+  evidências percorridas com verificação antes de descer e leitura verificada antes/depois.
+- KGC-010: `Publication` (mutex por destino, parciais por execução, marcador `.zip.publishing`, estados
+  `Absent/Complete/Incomplete/Corrupt`, `--inspect`).
+- KGC-011: `TestReportValidator`, seção `testReports` no manifesto (manifesto `schemaVersion` 2), status `INVALID` nunca
+  publicado.
+- KGC-013: `BoundedProcess` (limite de bytes, prazo, drenagem do stderr), `GitInfo` limitado, limite de enumeração.
+- Defeito encontrado pelos testes e corrigido: stderr acima do limite deixava de ser drenado e travava o processo filho.
+
+### Documentação
+- ADR 0005 reescrito (invariantes I1–I5, A0–A10, alvo morto × inacessível, read-back corrigido, limites de notificação,
+  posse por thread); ADRs 0004, 0006, 0009 revisados; SAFETY, API_MATRIX, THREAT_MODEL (T28–T36), TEST_PLAN (JA/TGT/THR e
+  matriz de fase e ambiente), ROADMAP, HYPOTHESES (H-23–H-26).
+
+### Mutações no sistema operacional
+- Nenhuma.
+
 ## [0.0.2-fase00] — Fase 0, Revisão 02 — 2026-11-30
 
 Correções do parecer da Kaguya sobre a Rev 01 (REPROVADA). Rastreabilidade por achado em

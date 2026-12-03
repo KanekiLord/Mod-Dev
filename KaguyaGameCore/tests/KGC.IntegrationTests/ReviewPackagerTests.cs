@@ -272,25 +272,6 @@ public sealed class ReviewPackagerTests : IDisposable
         Assert.False(result.Success);
     }
 
-    [Theory]
-    [InlineData(10, 10, 0, "PASS")]
-    [InlineData(10, 9, 1, "FAIL")]
-    public void ResumoDeTestes_LidoDeRelatorioCtrfReal(int total, int passed, int failed, string status)
-    {
-        Write(
-            Path.Combine(Evidence, "test-results", "KGC.UnitTests.ctrf.json"),
-            $$"""{ "results": { "tool": { "name": "xunit" }, "summary": { "tests": {{total}}, "passed": {{passed}}, "failed": {{failed}}, "skipped": 0, "pending": 0, "other": 0 } } }""");
-
-        var result = ReviewPackageBuilder.Build(Options(), Sanitizer());
-
-        Assert.True(result.Success, string.Join("; ", result.Errors));
-        var manifest = JsonSerializer.Deserialize<JsonElement>(ReadZip(result.ZipPath!)["KGC_Fase_00_Rev_01/REVIEW_MANIFEST.json"]);
-        var summary = manifest.GetProperty("testSummary");
-        Assert.Equal(status, summary.GetProperty("status").GetString());
-        Assert.Equal(total, summary.GetProperty("total").GetInt32());
-        Assert.Equal(failed, summary.GetProperty("failed").GetInt32());
-    }
-
     [Fact]
     public void Verificacao_DetectaAdulteracao()
     {

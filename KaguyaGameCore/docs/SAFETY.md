@@ -1,7 +1,7 @@
 # Segurança e reversibilidade
 
 Requisitos desta página são **bloqueadores de release** (Plano Mestre v1.1, §4). Estado de implementação em cada item.
-Revisado na Fase 00 Rev 02 (achados KGC-003, KGC-004, KGC-005, KGC-006, KGC-008).
+Revisado nas Revs 02 (KGC-003…006, 008) e 03 (KGC-012, 014, 015) da Fase 00.
 
 ## 1. Mutações que a versão atual pode fazer no sistema operacional
 
@@ -20,7 +20,7 @@ nem botão para isso; o KGC apenas sugere que o usuário feche um aplicativo por
 | Prioridade AboveNormal do jogo confirmado | Reversível (garantias do ADR 0005 §5) | Planejável em dry-run; execução real na Fase 3 após gate |
 | Prioridade BelowNormal em aplicativo autorizado | Reversível | Idem |
 | EcoQoS (somente o bit de execução) | Reversível | Idem |
-| Plano de energia existente | Reversível, recurso global | Desativado até prova de exclusão entre sessões (D-02) |
+| Plano de energia existente | Reversível, recurso global | **Indisponível na política** (`GlobalResourceGate.Disabled`) até coordenação provada e autorização (D-02) |
 | Fechar aplicativo | Irreversível | **Sugestão informativa** apenas |
 | Pausar sincronização/download | Depende de integração | Sugestão até integração documentada com retorno verificável |
 
@@ -46,10 +46,18 @@ Princípios: nomes só negam; autorização = identidade estrita + caminho exato
 permissão da política nunca dispensa consentimento; a política é reavaliada imediatamente antes de cada execução real, com
 o snapshot obtido **do mesmo handle** que fará a chamada (contrato para o adaptador da Fase 3).
 
-## 4. Sessão confirmada (KGC-008)
+## 4. Sessão confirmada (KGC-008, KGC-014)
 
-Sem cadastro, com o jogo parado ou com várias instâncias do mesmo executável (ambíguo), o planejador não produz nenhuma
-proposta elegível: as regras de segundo plano aparecem como `InformationalOnly` e o plano declara `sessionConfirmed: false`.
+Sem cadastro, com o jogo parado, com várias instâncias do mesmo executável (ambíguo) ou com um candidato por caminho cuja
+identidade não é autorizável na sessão (`CandidateNotAuthorizable`: outra sessão, sessão 0, dono diferente ou
+desconhecido, sem classificação positiva), não há sessão confirmada: o planejador não produz nenhuma proposta elegível, as
+regras de segundo plano aparecem como `InformationalOnly` e o plano declara `sessionConfirmed: false`. A confirmação é
+um objeto único (`SessionConfirmation`) usado pela política e pela CLI; se estiver incoerente com o perfil, o caminho, a
+sessão ou o dono avaliados, a política nega tudo (`InconsistentSessionConfirmation`).
+
+Plano de energia (KGC-015): antes de qualquer outra regra, a política exige `PowerPlanGate` com coordenação provada
+(`ResourceCoordinationNotProven`) e autorização (`OwnerAuthorizationMissing`). O portão é desativado por padrão e não há
+configuração que o abra no escopo atual.
 
 ## 5. Proibições da primeira versão (§4.1)
 
@@ -60,12 +68,18 @@ ajustes globais permanentes; interferir em anti-cheat; comandos destrutivos como
 
 ## 6. Journal, reconciliação e coordenação — projetado (ADR 0005), implementação na Fase 2
 
-- Intenção publicada de forma durável (journal com hash encadeado **e** âncora com write-through) antes de mutar; se não
-  puder gravar, não aplicar. Limites de armazenamento, reserva para registros de restauração e tratamento de cauda
-  incompleta definidos.
-- **Comparar valores não prova titularidade.** A tabela de reconciliação R1–R17 (ADR 0005 §4) cobre `Prepared` com leitura
+- Intenção publicada de forma durável (linha do journal com flush **e** âncora com write-through) antes de mutar; se não
+  puder gravar, não aplicar. Invariantes I1–I5 e tabela A0–A10 sem sobreposição para âncora à frente, coincidente ou atrás,
+  hash incompatível, âncora ausente, resultado após intenção durável e entrada parcial (ADR 0005 §§2–3).
+- Alvo morto (`TargetGone`) é distinto de alvo inacessível ou de identidade indeterminada, que mantém **pendência** e
+  bloqueia o recurso (ADR 0005 §4.1).
+- O read-back só confirma o valor no instante da leitura; não detecta escrita de terceiro dentro da janela leitura→escrita
+  nem prova autoria (ADR 0005 §4.3).
+- Toda escrita ocorre na thread dona do mutex de escritor, verificada por `WriterToken`; perda da thread, worker ativo,
+  handoff limpo e escritor travado têm contrato explícito (ADR 0005 §6.2).
+- **Comparar valores não prova titularidade.** A tabela de reconciliação (ADR 0005 §4.2) cobre `Prepared` com leitura
   igual ao anterior, ao pretendido ou a terceiro valor; perda de confirmação; read-back inesperado; `Applied` seguido de
-  mudança externa (inclusive ABA); restauração interrompida; cauda incompleta; perda de sufixo; plano inexistente.
+  mudança externa (inclusive ABA); restauração interrompida; plano inexistente.
 - Quando a titularidade é ambígua: registrar conflito, preservar o estado atual e bloquear novas mutações no recurso até
   resolução. Restauração automática em prioridade/EcoQoS sob possível ABA aguarda a decisão **D-01**; até lá, manual
   confirmada.
@@ -74,8 +88,8 @@ ajustes globais permanentes; interferir em anti-cheat; comandos destrutivos como
   mutex detido não autoriza escrita. Restauração só quando a última referência de jogo ativo é liberada.
 
 O adaptador falso (`FakeProcessSystem`) fixa o contrato mínimo do executor: PID reutilizado → `TargetGone`; acesso negado →
-`Denied`; alteração posterior → `Conflict`; rollback repetido → `AlreadyRestored`. Os testes R1–R17 e de concorrência são
-pré-requisito do gate de ações reais (`docs/TEST_PLAN.md`).
+`Denied`; alteração posterior → `Conflict`; rollback repetido → `AlreadyRestored`. Os testes de reconciliação e de concorrência são
+pré-requisito do gate de ações reais (`docs/TEST_PLAN.md`: JA-*, TGT-*, REC-*, THR-*, CON-*).
 
 ## 7. Recuperação após falha — projetado, implementação na Fase 3
 

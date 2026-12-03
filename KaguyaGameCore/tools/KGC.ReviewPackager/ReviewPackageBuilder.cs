@@ -4,7 +4,6 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
-using System.Xml;
 
 namespace KGC.ReviewPackager;
 
@@ -27,7 +26,7 @@ public sealed record PackageResult(
 /// </summary>
 public static partial class ReviewPackageBuilder
 {
-    private const string ToolName = "KGC.ReviewPackager 2";
+    private const string ToolName = "KGC.ReviewPackager 3";
     private const string OmittedName = "<nome omitido: contém padrão sensível>";
 
     private static readonly HashSet<string> TextEvidence = new(StringComparer.OrdinalIgnoreCase) { ".log", ".txt", ".csv", ".md" };
@@ -43,7 +42,7 @@ public static partial class ReviewPackageBuilder
         "logs e relatórios fora de evidence/ (.log, .trx)",
         "dumps (.dmp, .mdmp) e journals (.journal)",
         "imagens (sem seleção explícita e controle de metadados)",
-        "links simbólicos, junctions e reparse points (inclusive raízes e resumo)",
+        "links simbólicos (inclusive versionados), junctions nativas e reparse points; raízes ou ancestrais vinculados bloqueiam a geração",
         "material criptográfico (.pfx, .p12, .pem, .key, .snk): bloqueia a geração",
         "segredos de alta confiança e dados pessoais em qualquer canal: bloqueiam a geração (diff: excluído com justificativa)",
         "qualquer arquivo fora da allowlist (src/, tests/, tools/, docs/, scripts/ e arquivos de raiz listados)",
@@ -82,27 +81,56 @@ public static partial class ReviewPackageBuilder
         }
 
         var root = Path.GetFullPath(options.ProjectRoot);
+        var outputDir = Path.GetFullPath(options.OutputDirectory);
+        var evidenceDir = options.EvidenceDirectory is null ? null : Path.GetFullPath(options.EvidenceDirectory);
+
+        // Raízes e ancestrais autorizados: nenhum componente vinculado (KGC-009).
+        foreach (var (label, path) in new[] { ("raiz do projeto", root), ("destino", outputDir), ("evidências", evidenceDir) })
+        {
+            if (path is not null && PathGuard.FindLinkedComponent(path) is { } linked)
+            {
+                return Fail($"{label}: o caminho ou um ancestral é {PathGuard.Describe(linked.Kind)}; informe o caminho canônico");
+            }
+        }
+
         if (!File.Exists(Path.Combine(root, "KaguyaGameCore.sln")))
         {
             return Fail("a raiz informada não contém KaguyaGameCore.sln");
         }
 
-        var outputDir = Path.GetFullPath(options.OutputDirectory);
-        var zipPath = Path.Combine(outputDir, options.PackageName + ".zip");
-        if (File.Exists(zipPath) || File.Exists(zipPath + ".sha256"))
+        Directory.CreateDirectory(outputDir);
+        using var destination = Publication.TryAcquire(outputDir);
+        if (destination is null)
         {
-            return Fail($"{options.PackageName}.zip já existe: revisões entregues nunca são sobrescritas; use nova revisão");
+            return Fail("outra geração está em andamento para este destino; execução concorrente recusada");
         }
 
-        // 1. Git (somente leitura)
-        var git = new GitInfo(options.GitExecutable, root);
+        options.StepHook?.Invoke(PublishStep.LockAcquired);
+        var inspection = Publication.Inspect(outputDir, options.PackageName);
+        if (inspection.State != PublicationState.Absent)
+        {
+            return Fail($"{options.PackageName}: estado {inspection.State} ({inspection.Detail}); revisões são imutáveis — use nova revisão");
+        }
+
+        if (inspection.ForeignPartials.Count > 0)
+        {
+            warnings.Add($"{inspection.ForeignPartials.Count} parcial(is) de outra execução preservado(s) no destino");
+        }
+
+        // 1. Git (somente leitura, limitado)
+        var git = new GitInfo(options.GitExecutable, root, options.GitTimeout);
         string? commit = null, repoRoot = null;
         bool? dirty = null;
         if (git.IsAvailable)
         {
             commit = git.HeadCommit();
             repoRoot = git.RepositoryRoot();
-            dirty = git.IsDirty();
+            dirty = git.IsDirty(options.GitMaxOutputBytes);
+            if (commit is null || dirty is null)
+            {
+                return Fail("git não respondeu dentro dos limites (commit/estado da árvore)");
+            }
+
             if (dirty == true && !options.AllowDirty)
             {
                 return Fail("há alterações não commitadas sob a raiz do projeto; faça commit antes de empacotar (ou use --allow-dirty, registrado no manifesto)");
@@ -110,61 +138,76 @@ public static partial class ReviewPackageBuilder
 
             if (dirty == true)
             {
-                warnings.Add("pacote gerado com alterações não commitadas (workingTreeDirty=true)");
+                warnings.Add("árvore com alterações não commitadas: o pacote contém o COMMIT (snapshot), não a árvore de trabalho");
             }
+        }
+        else if (options.RequireGitSnapshot)
+        {
+            return Fail("snapshot verificável exigido, mas o git está indisponível");
         }
         else
         {
-            warnings.Add("git indisponível: commit=null e diff não gerado; usar manifesto por hash");
+            warnings.Add("git indisponível: fontes lidas do sistema de arquivos (snapshot não verificável), commit=null, sem diff");
         }
 
         sanitizer ??= EvidenceSanitizer.ForCurrentEnvironment(root, repoRoot);
         var context = new BuildContext(sanitizer, options);
 
-        // 2. Fontes (nomes e conteúdo avaliados)
-        var (sources, selectedExclusions, selectionErrors) = SourceSelector.Select(root, options.MaxFileBytes);
-        context.Errors.AddRange(selectionErrors.Select(context.SafeText));
-        foreach (var exclusion in selectedExclusions)
+        // 2. Fontes a partir do snapshot (commit) ou do sistema de arquivos
+        var snapshot = commit is not null
+            ? SourceSnapshot.FromGit(git, commit, options, context.Remaining)
+            : SourceSnapshot.FromFilesystem(root, options);
+        context.Errors.AddRange(snapshot.Errors.Select(context.SafeText));
+        foreach (var exclusion in snapshot.Exclusions)
         {
             context.AddExclusion(exclusion.RelativePath, exclusion.Reason);
         }
 
-        foreach (var file in sources)
+        foreach (var file in snapshot.Files)
         {
-            if (!context.CheckName(file.RelativePath) || !context.TryReadBounded(file.FullPath, file.RelativePath, out var bytes))
+            if (!context.CheckName(file.RelativePath) || !context.TryRead(file, out var bytes))
             {
                 continue;
             }
 
-            var text = Encoding.UTF8.GetString(bytes);
-            if (context.CheckContent(file.RelativePath, text, "fonte"))
+            if (context.CheckContent(file.RelativePath, Encoding.UTF8.GetString(bytes), "fonte"))
             {
                 context.Add(file.RelativePath, bytes);
             }
         }
 
-        // 3. Resumo: precisa estar em docs/reviews/ do projeto, sem links, e passa pelos mesmos critérios
+        // Arquivo obrigatório ausente OU excluído (por exemplo, link) impede a geração (KGC-009).
+        foreach (var required in SourceSelector.RequiredRootFiles.Where(r => !context.Entries.ContainsKey(r)))
+        {
+            context.Errors.Add($"arquivo obrigatório ausente, excluído ou inválido no snapshot: {required}");
+        }
+
+        // 3. Resumo: entrada validada do snapshot em docs/reviews/
         AddSummary(root, options.SummaryFile, context);
 
         // 4. Evidências
-        if (options.EvidenceDirectory is { } evidenceDir && Directory.Exists(evidenceDir))
+        if (evidenceDir is not null && Directory.Exists(evidenceDir))
         {
-            CollectEvidence(root, Path.GetFullPath(evidenceDir), context);
+            CollectEvidence(evidenceDir, context);
         }
         else
         {
             warnings.Add("diretório de evidências ausente: pacote sem evidence/");
         }
 
-        // 5. Alterações (diff e lista validados; se não validáveis, excluídos com justificativa)
-        AddChanges(git, options.BaseCommit, context);
+        // 5. Relatórios de teste: cada documento validado antes da agregação (KGC-011)
+        var (pairs, reportErrors) = TestReportValidator.Validate(context.Reports, options.PlannedAbsentReportFormats);
+        context.Errors.AddRange(reportErrors);
+
+        // 6. Alterações (git limitado; se não validável, excluídas com justificativa)
+        AddChanges(git, options.BaseCommit, commit, context);
 
         if (context.Errors.Count > 0)
         {
             return new PackageResult(false, null, null, 0, context.Exclusions, context.Errors, warnings);
         }
 
-        // 6. Exclusões, árvore e manifesto (entradas geradas também contam no orçamento)
+        // 7. Exclusões, árvore e manifesto (entradas geradas também contam no orçamento)
         var exclusionText = new StringBuilder("# Exclusões aplicadas (caminhos relativos à raiz do projeto; nomes sensíveis omitidos)\n");
         foreach (var exclusion in context.Exclusions)
         {
@@ -176,17 +219,19 @@ public static partial class ReviewPackageBuilder
         context.Add("REVIEW_TREE.txt", Encoding.UTF8.GetBytes(RenderTree(options.PackageName, treePaths)));
 
         var manifest = new ReviewManifest(
-            SchemaVersion: 1,
+            SchemaVersion: 2,
             options.Phase,
             options.Revision,
             options.PackageName,
-            ReadProjectVersion(root),
+            ReadProjectVersion(context),
             options.CreatedUtc,
             commit,
             options.BaseCommit,
             dirty,
+            snapshot.Kind,
             [.. context.Entries.Select(e => new ManifestFile(e.Key, e.Value.LongLength, Sha256Hex(e.Value)))],
-            context.TestSummary(),
+            TestReportValidator.Summarize(pairs, reportErrors),
+            new TestReportsSection(["ctrf", "junit"], options.PlannedAbsentReportFormats, pairs),
             ExcludedCategories,
             context.Exclusions,
             ToolName);
@@ -197,55 +242,101 @@ public static partial class ReviewPackageBuilder
             return new PackageResult(false, null, null, 0, context.Exclusions, context.Errors, warnings);
         }
 
-        // 7. Publicação: arquivo parcial → verificação → nome final. Qualquer falha remove a saída parcial.
-        return Publish(zipPath, options, context, manifest, warnings);
+        // 8. Publicação serializada no destino (KGC-010)
+        return Publish(outputDir, options, context, manifest, warnings);
 
         PackageResult Fail(string message) => new(false, null, null, 0, [], [message], warnings);
     }
 
-    private static PackageResult Publish(string zipPath, PackagerOptions options, BuildContext context, ReviewManifest manifest, List<string> warnings)
+    private static PackageResult Publish(string outputDir, PackagerOptions options, BuildContext context, ReviewManifest manifest, List<string> warnings)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(zipPath)!);
-        var partial = zipPath + ".partial";
-        var hashPartial = zipPath + ".sha256.partial";
-        var published = false;
+        var name = options.PackageName;
+        var zipPath = Publication.ZipPath(outputDir, name);
+        var sidecar = Publication.SidecarPath(outputDir, name);
+        var marker = Publication.MarkerPath(outputDir, name);
+        var runId = Guid.NewGuid().ToString("N")[..12];
+        var zipPartial = $"{zipPath}.{runId}.partial";
+        var hashPartial = $"{sidecar}.{runId}.partial";
+        var owned = new List<string>();
+        var markerOwned = false;
+        var zipRenamed = false;
+        var crashed = false;
         try
         {
-            File.Delete(partial);
-            File.Delete(hashPartial);
-            WriteZip(partial, options.PackageName, context.Entries, options.CreatedUtc);
+            owned.Add(zipPartial);
+            WriteZip(zipPartial, name, context.Entries, options.CreatedUtc);
+            options.StepHook?.Invoke(PublishStep.ZipPartialWritten);
 
-            var size = new FileInfo(partial).Length;
+            var size = new FileInfo(zipPartial).Length;
             if (size > options.MaxZipBytes)
             {
                 return Failure([$"ZIP com {size} bytes excede o limite de {options.MaxZipBytes}; divisão em partes ainda não implementada — não omitir fontes"]);
             }
 
-            var verification = Verify(partial, options.PackageName, manifest);
+            var verification = Verify(zipPartial, name, manifest);
             if (verification.Count > 0)
             {
                 return Failure(verification);
             }
 
+            options.StepHook?.Invoke(PublishStep.Verified);
             string zipHash;
-            using (var stream = File.OpenRead(partial))
+            using (var stream = File.OpenRead(zipPartial))
             {
                 zipHash = Convert.ToHexStringLower(SHA256.HashData(stream));
             }
 
-            File.WriteAllText(hashPartial, $"{zipHash}  {Path.GetFileName(zipPath)}\n", new UTF8Encoding(false));
-            File.Move(partial, zipPath, overwrite: false);
-            File.Move(hashPartial, zipPath + ".sha256", overwrite: false);
-            published = true;
+            owned.Add(hashPartial);
+            using (var writer = new FileStream(hashPartial, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                writer.Write(new UTF8Encoding(false).GetBytes($"{zipHash}  {Path.GetFileName(zipPath)}\n"));
+            }
+
+            options.StepHook?.Invoke(PublishStep.HashPartialWritten);
+            using (var writer = new FileStream(marker, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                writer.Write(new UTF8Encoding(false).GetBytes($"{{\"runId\":\"{runId}\",\"sha256\":\"{zipHash}\"}}\n"));
+            }
+
+            markerOwned = true;
+            options.StepHook?.Invoke(PublishStep.MarkerWritten);
+
+            File.Move(zipPartial, zipPath, overwrite: false); // ponto sem retorno
+            owned.Remove(zipPartial);
+            zipRenamed = true;
+            options.StepHook?.Invoke(PublishStep.ZipRenamed);
+
+            File.Move(hashPartial, sidecar, overwrite: false);
+            owned.Remove(hashPartial);
+            options.StepHook?.Invoke(PublishStep.HashRenamed);
+
+            File.Delete(marker);
+            markerOwned = false;
+            options.StepHook?.Invoke(PublishStep.Completed);
             return new PackageResult(true, zipPath, zipHash, context.Entries.Count, context.Exclusions, [], warnings);
+        }
+        catch (SimulatedCrashException)
+        {
+            crashed = true;
+            throw;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return Failure([$"falha de E/S na publicação ({ex.GetType().Name}); estado no destino: {(zipRenamed ? "Incomplete (marcador mantido)" : "inalterado")}"]);
         }
         finally
         {
-            File.Delete(partial);
-            File.Delete(hashPartial);
-            if (!published && File.Exists(zipPath) && !File.Exists(zipPath + ".sha256"))
+            if (!crashed)
             {
-                File.Delete(zipPath); // ZIP sem hash externo não é entrega válida
+                foreach (var file in owned)
+                {
+                    File.Delete(file); // somente arquivos criados por esta execução
+                }
+
+                if (markerOwned && !zipRenamed)
+                {
+                    File.Delete(marker);
+                }
             }
         }
 
@@ -319,150 +410,128 @@ public static partial class ReviewPackageBuilder
 
     private static void AddSummary(string root, string summaryFile, BuildContext context)
     {
-        var summary = Path.GetFullPath(summaryFile);
-        var reviewsRoot = Path.Combine(root, "docs", "reviews") + Path.DirectorySeparatorChar;
-        if (!summary.StartsWith(reviewsRoot, StringComparison.Ordinal) || !File.Exists(summary))
+        // O resumo é uma entrada JÁ VALIDADA do snapshot (commit ou leitura verificada), dentro de docs/reviews/.
+        var full = Path.GetFullPath(summaryFile);
+        var relative = Path.GetRelativePath(root, full).Replace(Path.DirectorySeparatorChar, '/');
+        if (!relative.StartsWith("docs/reviews/", StringComparison.Ordinal) || relative.Split('/').Contains(".."))
         {
-            context.Errors.Add("REVIEW_SUMMARY.md de origem precisa existir dentro de docs/reviews/ do projeto");
+            context.Errors.Add("REVIEW_SUMMARY.md de origem precisa estar dentro de docs/reviews/ do projeto");
             return;
         }
 
-        if (HasReparseBetween(root, summary))
+        if (!context.Entries.TryGetValue(relative, out var bytes))
         {
-            context.Errors.Add("REVIEW_SUMMARY.md de origem (ou um diretório no caminho) é link/reparse point");
+            context.Errors.Add("REVIEW_SUMMARY.md de origem ausente do snapshot, excluído (por exemplo, link) ou inválido");
             return;
         }
 
-        if (context.TryReadBounded(summary, "REVIEW_SUMMARY.md", out var bytes) &&
-            context.CheckContent("REVIEW_SUMMARY.md", Encoding.UTF8.GetString(bytes), "resumo"))
-        {
-            context.Add("REVIEW_SUMMARY.md", bytes);
-        }
+        context.Add("REVIEW_SUMMARY.md", bytes);
     }
 
-    private static void CollectEvidence(string projectRoot, string evidenceRoot, BuildContext context)
+    private static void CollectEvidence(string evidenceRoot, BuildContext context)
     {
-        var rootInfo = new DirectoryInfo(evidenceRoot);
-        if (SourceSelector.IsReparsePoint(rootInfo) ||
-            (evidenceRoot.StartsWith(projectRoot + Path.DirectorySeparatorChar, StringComparison.Ordinal) && HasReparseBetween(projectRoot, evidenceRoot)))
+        var counter = 0;
+        Walk(new DirectoryInfo(evidenceRoot));
+
+        void Walk(DirectoryInfo directory)
         {
-            context.Errors.Add("diretório de evidências (ou um diretório no caminho) é link/reparse point");
-            return;
-        }
-
-        var junit = new Dictionary<string, string>(StringComparer.Ordinal);
-        var ctrf = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var path in Directory.EnumerateFiles(evidenceRoot, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0 }).Order(StringComparer.Ordinal))
-        {
-            var info = new FileInfo(path);
-            var relative = "evidence/" + SourceSelector.Relative(evidenceRoot, path);
-            if (SourceSelector.IsReparsePoint(info) || HasReparseBetween(evidenceRoot, path))
+            List<FileSystemInfo> entries;
+            try
             {
-                context.AddExclusion(relative, "link simbólico/reparse point não é seguido");
-                continue;
+                entries = [.. directory.EnumerateFileSystemInfos().OrderBy(e => e.Name, StringComparer.Ordinal)];
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                context.Errors.Add($"não foi possível listar evidências ({ex.GetType().Name})");
+                return;
             }
 
-            if (SourceSelector.ImageExtensions.Contains(info.Extension))
+            foreach (var entry in entries)
             {
-                context.AddExclusion(relative, "imagem não selecionada (seleção explícita e controle de metadados não implementados)");
-                continue;
-            }
+                if (++counter > context.Options.MaxEnumeratedEntries)
+                {
+                    context.Errors.Add($"enumeração de evidências interrompida: mais de {context.Options.MaxEnumeratedEntries} itens");
+                    return;
+                }
 
-            var kind = TextEvidence.Contains(info.Extension) ? "text" : XmlEvidence.Contains(info.Extension) ? "xml" : JsonEvidence.Contains(info.Extension) ? "json" : null;
-            if (kind is null)
-            {
-                context.AddExclusion(relative, $"extensão não permitida em evidências ({info.Extension})");
-                continue;
-            }
+                var relative = "evidence/" + SourceSelector.Relative(evidenceRoot, entry.FullName);
+                var kind = PathGuard.Classify(entry);
+                if (kind != ReparseKind.None)
+                {
+                    context.AddExclusion(relative, $"{PathGuard.Describe(kind)} não é seguido");
+                    continue; // verificação feita ANTES de descer
+                }
 
-            if (!context.CheckName(relative) || !context.TryReadBounded(path, relative, out var raw))
-            {
-                continue;
-            }
-
-            var text = DecodeUtf8(raw);
-            string sanitized;
-            string? error = null;
-            switch (kind)
-            {
-                case "xml" when StructuredRedactor.TryRedactXml(text, context.Sanitizer.Sanitize, out var xml, out error):
-                    sanitized = xml;
-                    break;
-                case "json" when StructuredRedactor.TryRedactJson(text, context.Sanitizer.Sanitize, out var json, out error):
-                    sanitized = json;
-                    break;
-                case "text":
-                    sanitized = context.Sanitizer.Sanitize(text);
-                    break;
-                default:
-                    context.Errors.Add($"{relative}: {error}; evidência inválida impede a publicação");
-                    continue;
-            }
-
-            if (!context.CheckContent(relative, sanitized, "evidência", allowSanitizedMarkers: true))
-            {
-                continue;
-            }
-
-            context.Add(relative, Encoding.UTF8.GetBytes(sanitized));
-            var directory = relative[..relative.LastIndexOf('/')];
-            if (relative.EndsWith(".junit.xml", StringComparison.OrdinalIgnoreCase))
-            {
-                junit[directory] = sanitized;
-            }
-            else if (relative.EndsWith(".ctrf.json", StringComparison.OrdinalIgnoreCase))
-            {
-                ctrf[directory] = sanitized;
-                context.CtrfReports.Add((relative, sanitized));
-            }
-        }
-
-        // JUnit e CTRF da mesma execução precisam relatar as mesmas contagens (KGC-002).
-        foreach (var (directory, junitText) in junit)
-        {
-            if (ctrf.TryGetValue(directory, out var ctrfText) && !CountsMatch(junitText, ctrfText, out var detail))
-            {
-                context.Errors.Add($"{directory}: contagens JUnit e CTRF divergem ({detail})");
+                if (entry is DirectoryInfo sub)
+                {
+                    Walk(sub);
+                    if (context.Errors.Count > 0 && counter > context.Options.MaxEnumeratedEntries)
+                    {
+                        return;
+                    }
+                }
+                else if (entry is FileInfo file)
+                {
+                    AddEvidenceFile(file, relative, context);
+                }
             }
         }
     }
 
-    private static bool CountsMatch(string junitXml, string ctrfJson, out string detail)
+    private static void AddEvidenceFile(FileInfo file, string relative, BuildContext context)
     {
-        try
+        if (SourceSelector.ImageExtensions.Contains(file.Extension))
         {
-            var doc = new XmlDocument { XmlResolver = null };
-            using (var reader = XmlReader.Create(new StringReader(junitXml), new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null }))
-            {
-                doc.Load(reader);
-            }
-
-            var rootNode = doc.DocumentElement!;
-            int Attr(XmlNode node, string name) => int.TryParse(node.Attributes?[name]?.Value, out var v) ? v : 0;
-            var suites = rootNode.Name == "testsuites" ? rootNode.SelectNodes("testsuite")!.Cast<XmlNode>().ToList() : [rootNode];
-            var jTests = rootNode.Name == "testsuites" ? Attr(rootNode, "tests") : suites.Sum(s => Attr(s, "tests"));
-            var jFailed = suites.Sum(s => Attr(s, "failures") + Attr(s, "errors"));
-            var jSkipped = suites.Sum(s => Attr(s, "skipped"));
-
-            using var json = JsonDocument.Parse(ctrfJson);
-            var summary = json.RootElement.GetProperty("results").GetProperty("summary");
-            var cTests = summary.GetProperty("tests").GetInt32();
-            var cFailed = summary.GetProperty("failed").GetInt32();
-            var cSkipped = summary.GetProperty("skipped").GetInt32();
-
-            detail = $"JUnit {jTests}/{jFailed}/{jSkipped} × CTRF {cTests}/{cFailed}/{cSkipped} (total/falhas/ignorados)";
-            return jTests == cTests && jFailed == cFailed && jSkipped == cSkipped;
+            context.AddExclusion(relative, "imagem não selecionada (seleção explícita e controle de metadados não implementados)");
+            return;
         }
-        catch (Exception ex) when (ex is XmlException or JsonException or KeyNotFoundException or InvalidOperationException or System.Xml.XPath.XPathException)
+
+        var kind = TextEvidence.Contains(file.Extension) ? "text" : XmlEvidence.Contains(file.Extension) ? "xml" : JsonEvidence.Contains(file.Extension) ? "json" : null;
+        if (kind is null)
         {
-            detail = "relatório ilegível";
-            return false;
+            context.AddExclusion(relative, $"extensão não permitida em evidências ({file.Extension})");
+            return;
+        }
+
+        if (!context.CheckName(relative) || !context.TryRead(new SnapshotFile(relative, file.Length, limit => SourceSnapshot.ReadChecked(file.FullName, limit)), out var raw))
+        {
+            return;
+        }
+
+        var text = DecodeUtf8(raw);
+        string sanitized;
+        string? error = null;
+        switch (kind)
+        {
+            case "xml" when StructuredRedactor.TryRedactXml(text, context.Sanitizer.Sanitize, out var xml, out error):
+                sanitized = xml;
+                break;
+            case "json" when StructuredRedactor.TryRedactJson(text, context.Sanitizer.Sanitize, out var json, out error):
+                sanitized = json;
+                break;
+            case "text":
+                sanitized = context.Sanitizer.Sanitize(text);
+                break;
+            default:
+                context.Errors.Add($"{context.SafeText(relative)}: {error}; evidência inválida impede a publicação");
+                return;
+        }
+
+        if (!context.CheckContent(relative, sanitized, "evidência", allowSanitizedMarkers: true))
+        {
+            return;
+        }
+
+        context.Add(relative, Encoding.UTF8.GetBytes(sanitized));
+        if (TestReportValidator.IsReport(relative))
+        {
+            context.Reports.Add((relative, sanitized));
         }
     }
 
-    private static void AddChanges(GitInfo git, string? baseCommit, BuildContext context)
+    private static void AddChanges(GitInfo git, string? baseCommit, string? commit, BuildContext context)
     {
-        if (!git.IsAvailable || baseCommit is null)
+        if (commit is null || baseCommit is null)
         {
             context.Add("changes/changed-files.txt", Encoding.UTF8.GetBytes("Diff não disponível: git ausente ou commit base não informado. O manifesto por hash é a referência.\n"));
             return;
@@ -475,33 +544,35 @@ public static partial class ReviewPackageBuilder
         }
 
         var pathspecs = SourceSelector.AllowedDirectories.Concat(SourceSelector.AllowedRootFiles).ToList();
-        var names = git.ChangedNames(baseCommit, pathspecs);
-        var diff = git.Diff(baseCommit, pathspecs);
-        var changed = git.ChangedFiles(baseCommit, pathspecs);
         var reasons = new List<string>();
+        var names = git.ChangedNames(baseCommit, commit, pathspecs, context.GitLimit());
+        var diff = names.Ok ? git.Diff(baseCommit, commit, pathspecs, context.GitLimit()) : names;
+        var changed = diff.Ok ? git.ChangedFiles(baseCommit, commit, pathspecs, context.GitLimit()) : diff;
 
-        if (names is null || diff is null || changed is null)
+        if (!names.Ok || !diff.Ok || !changed.Ok)
         {
-            reasons.Add("git não produziu diff/lista de alterações");
+            // saída acima do limite, prazo expirado ou erro do git: diagnóstico explícito, protocolo preservado (KGC-013)
+            reasons.Add($"saída do git não utilizável: {(!names.Ok ? names : !diff.Ok ? diff : changed).Diagnostic}");
         }
         else
         {
-            if (names.Any(n => !SourceSelector.IsAllowedRelativePath(n)))
+            var nameList = names.Text.Split('\0', StringSplitOptions.RemoveEmptyEntries);
+            if (nameList.Any(n => !SourceSelector.IsAllowedRelativePath(n)))
             {
                 reasons.Add("o histórico toca caminho fora da allowlist ou com extensão excluída");
             }
 
-            if (names.Any(n => SecretScanner.FindSecret(n) is not null || context.Sanitizer.ContainsPersonalData(n)))
+            if (nameList.Any(n => SecretScanner.FindSecret(n) is not null || context.Sanitizer.ContainsPersonalData(n)))
             {
                 reasons.Add("nome de arquivo do histórico contém padrão sensível");
             }
 
-            if (SecretScanner.FindSecret(diff) is { } finding)
+            if (SecretScanner.FindSecret(diff.Text) is { } finding)
             {
                 reasons.Add($"diff contém {finding} (linha adicionada ou removida)");
             }
 
-            if (context.Sanitizer.ContainsPersonalData(diff))
+            if (context.Sanitizer.ContainsPersonalData(diff.Text))
             {
                 reasons.Add("diff contém caminho local, usuário, máquina ou e-mail");
             }
@@ -509,45 +580,29 @@ public static partial class ReviewPackageBuilder
 
         if (reasons.Count > 0)
         {
-            var note = "# changes/ excluído\n\nO diff e a lista de alterações não passaram na validação de privacidade e não foram incluídos.\n" +
-                       "A referência de conteúdo é o manifesto por hash (REVIEW_MANIFEST.json).\n\nMotivos (sem conteúdo):\n" +
+            var note = "# changes/ excluído\n\nO diff e a lista de alterações não passaram na validação e não foram incluídos.\n" +
+                       "A referência de conteúdo é o manifesto por hash (REVIEW_MANIFEST.json) do snapshot do commit.\n\nMotivos (sem conteúdo):\n" +
                        string.Concat(reasons.Distinct().Select(r => $"- {r}\n"));
-            context.AddExclusion("changes/diff.patch", "falhou na validação de privacidade (ver changes/DIFF_EXCLUDED.md)");
-            context.AddExclusion("changes/changed-files.txt", "falhou na validação de privacidade (ver changes/DIFF_EXCLUDED.md)");
+            context.AddExclusion("changes/diff.patch", "não validável (ver changes/DIFF_EXCLUDED.md)");
+            context.AddExclusion("changes/changed-files.txt", "não validável (ver changes/DIFF_EXCLUDED.md)");
             context.Add("changes/DIFF_EXCLUDED.md", Encoding.UTF8.GetBytes(note));
             return;
         }
 
-        context.Add("changes/diff.patch", Encoding.UTF8.GetBytes(diff!));
-        context.Add("changes/changed-files.txt", Encoding.UTF8.GetBytes(changed!));
+        context.Add("changes/diff.patch", diff.Bytes);
+        context.Add("changes/changed-files.txt", changed.Bytes);
     }
 
-    private static bool HasReparseBetween(string ancestor, string path)
+    /// <summary>Versão lida SOMENTE da entrada validada do snapshot (KGC-009), nunca do disco.</summary>
+    private static string ReadProjectVersion(BuildContext context)
     {
-        var stop = Path.TrimEndingDirectorySeparator(Path.GetFullPath(ancestor));
-        var current = Path.GetDirectoryName(Path.GetFullPath(path));
-        if (SourceSelector.IsReparsePoint(new FileInfo(path)))
+        if (!context.Entries.TryGetValue("Directory.Build.props", out var props))
         {
-            return true;
+            context.Errors.Add("Directory.Build.props ausente do snapshot validado");
+            return "desconhecida";
         }
 
-        while (current is not null && current.Length > stop.Length && current.StartsWith(stop, StringComparison.Ordinal))
-        {
-            if (SourceSelector.IsReparsePoint(new DirectoryInfo(current)))
-            {
-                return true;
-            }
-
-            current = Path.GetDirectoryName(current);
-        }
-
-        return false;
-    }
-
-    private static string ReadProjectVersion(string root)
-    {
-        var props = Path.Combine(root, "Directory.Build.props");
-        var match = VersionElement().Match(File.ReadAllText(props));
+        var match = VersionElement().Match(Encoding.UTF8.GetString(props));
         return match.Success ? match.Groups[1].Value : "desconhecida";
     }
 
@@ -587,12 +642,15 @@ public static partial class ReviewPackageBuilder
     }
 
     /// <summary>Estado de uma geração: entradas, orçamento agregado, erros e exclusões já sanitizados.</summary>
-    private sealed class BuildContext(EvidenceSanitizer sanitizer, PackagerOptions options)
+    private sealed class BuildContext(EvidenceSanitizer sanitizer, PackagerOptions packagerOptions)
     {
+        private readonly PackagerOptions options = packagerOptions;
         private long _bytes;
         private bool _budgetExceeded;
 
         public EvidenceSanitizer Sanitizer { get; } = sanitizer;
+
+        public PackagerOptions Options => options;
 
         public SortedDictionary<string, byte[]> Entries { get; } = new(StringComparer.Ordinal);
 
@@ -600,7 +658,13 @@ public static partial class ReviewPackageBuilder
 
         public List<Exclusion> Exclusions { get; } = [];
 
-        public List<(string Path, string Content)> CtrfReports { get; } = [];
+        public List<(string Path, string Content)> Reports { get; } = [];
+
+        /// <summary>Bytes ainda disponíveis no orçamento agregado.</summary>
+        public long Remaining() => Math.Max(0, options.MaxTotalBytes - _bytes);
+
+        /// <summary>Menor limite restante para uma saída do git (KGC-013).</summary>
+        public long GitLimit() => Math.Min(options.GitMaxOutputBytes, Remaining());
 
         /// <summary>Nome seguro para mensagens e listas: omitido se contiver segredo; sanitizado se contiver dado pessoal.</summary>
         public string SafeText(string text) => SecretScanner.FindSecret(text) is not null ? OmittedName : Sanitizer.Sanitize(text);
@@ -626,23 +690,19 @@ public static partial class ReviewPackageBuilder
                 return false;
             }
 
-            if (!allowSanitizedMarkers && Sanitizer.ContainsPersonalData(text))
+            if (Sanitizer.ContainsPersonalData(text))
             {
-                Errors.Add($"{SafeText(relative)} ({channel}): contém caminho local, usuário, máquina ou e-mail; corrija a origem (fontes e resumo não são redigidos automaticamente)");
-                return false;
-            }
-
-            if (allowSanitizedMarkers && Sanitizer.ContainsPersonalData(text))
-            {
-                Errors.Add($"{SafeText(relative)} ({channel}): dado pessoal persiste após a sanitização");
+                Errors.Add(allowSanitizedMarkers
+                    ? $"{SafeText(relative)} ({channel}): dado pessoal persiste após a sanitização"
+                    : $"{SafeText(relative)} ({channel}): contém caminho local, usuário, máquina ou e-mail; corrija a origem (fontes e resumo não são redigidos automaticamente)");
                 return false;
             }
 
             return true;
         }
 
-        /// <summary>Lê um arquivo respeitando o limite por arquivo e o orçamento agregado, ANTES de carregar o conteúdo.</summary>
-        public bool TryReadBounded(string fullPath, string relative, out byte[] bytes)
+        /// <summary>Lê respeitando o limite por arquivo e o orçamento agregado; o leitor recebe o MENOR limite restante.</summary>
+        public bool TryRead(SnapshotFile file, out byte[] bytes)
         {
             bytes = [];
             if (_budgetExceeded)
@@ -650,36 +710,27 @@ public static partial class ReviewPackageBuilder
                 return false;
             }
 
-            var length = new FileInfo(fullPath).Length;
-            if (length > options.MaxFileBytes)
+            if (file.Size > options.MaxFileBytes)
             {
-                Errors.Add($"{SafeText(relative)}: arquivo maior que {options.MaxFileBytes} bytes");
+                Errors.Add($"{SafeText(file.RelativePath)}: arquivo maior que {options.MaxFileBytes} bytes");
                 return false;
             }
 
-            if (_bytes + length > options.MaxTotalBytes || Entries.Count + 1 > options.MaxTotalFiles)
+            if (_bytes + file.Size > options.MaxTotalBytes || Entries.Count + 1 > options.MaxTotalFiles)
             {
                 // Rejeitado antes de carregar o conteúdo (KGC-007).
                 ExceedBudget($"leitura interrompida: limite agregado de {options.MaxTotalFiles} arquivos / {options.MaxTotalBytes} bytes seria excedido");
                 return false;
             }
 
-            using var stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.SequentialScan);
-            using var buffer = new MemoryStream((int)length);
-            var chunk = new byte[81920];
-            int read;
-            while ((read = stream.Read(chunk, 0, chunk.Length)) > 0)
+            var read = file.Read(Math.Min(options.MaxFileBytes, Remaining()));
+            if (read.Bytes is null)
             {
-                if (buffer.Length + read > options.MaxFileBytes)
-                {
-                    Errors.Add($"{SafeText(relative)}: arquivo cresceu durante a leitura além do limite");
-                    return false;
-                }
-
-                buffer.Write(chunk, 0, read);
+                Errors.Add($"{SafeText(file.RelativePath)}: {read.Error}");
+                return false;
             }
 
-            bytes = buffer.ToArray();
+            bytes = read.Bytes;
             return true;
         }
 
@@ -705,34 +756,6 @@ public static partial class ReviewPackageBuilder
 
             _bytes += bytes.LongLength - previous;
             Entries[relative] = bytes;
-        }
-
-        public TestSummary TestSummary()
-        {
-            int total = 0, passed = 0, failed = 0, skipped = 0, other = 0;
-            var sources = new List<string>();
-            foreach (var (path, content) in CtrfReports)
-            {
-                try
-                {
-                    using var doc = JsonDocument.Parse(content);
-                    var summary = doc.RootElement.GetProperty("results").GetProperty("summary");
-                    total += summary.GetProperty("tests").GetInt32();
-                    passed += summary.GetProperty("passed").GetInt32();
-                    failed += summary.GetProperty("failed").GetInt32();
-                    skipped += summary.GetProperty("skipped").GetInt32();
-                    other += (summary.TryGetProperty("pending", out var pending) ? pending.GetInt32() : 0) +
-                             (summary.TryGetProperty("other", out var o) ? o.GetInt32() : 0);
-                    sources.Add(path);
-                }
-                catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
-                {
-                    sources.Add(path + " (ilegível)");
-                }
-            }
-
-            var status = sources.Count == 0 ? "NOT_RUN" : failed > 0 || total == 0 ? "FAIL" : "PASS";
-            return new TestSummary(status, total, passed, failed, skipped, other, sources);
         }
 
         private void ExceedBudget(string message)

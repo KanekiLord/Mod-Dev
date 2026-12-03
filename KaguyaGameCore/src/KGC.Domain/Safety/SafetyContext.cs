@@ -11,8 +11,14 @@ public sealed record SafetyContext
 
     public required GameProfile Profile { get; init; }
 
-    /// <summary>Instância do jogo confirmada pelo detector; nula se não confirmada ou ambígua.</summary>
-    public ProcessIdentity? ConfirmedGame { get; init; }
+    /// <summary>Confirmação única de sessão (KGC-014); nula se não há sessão confirmada.</summary>
+    public SessionConfirmation? Confirmation { get; init; }
+
+    /// <summary>Instância do jogo confirmada (derivada de <see cref="Confirmation"/>).</summary>
+    public ProcessIdentity? ConfirmedGame => Confirmation?.Game;
+
+    /// <summary>Portão do plano de energia (KGC-015): desativado até coordenação provada e autorização.</summary>
+    public GlobalResourceGate PowerPlanGate { get; init; } = GlobalResourceGate.Disabled;
 
     /// <summary>Sessão interativa do usuário atual.</summary>
     public required int CurrentSessionId { get; init; }

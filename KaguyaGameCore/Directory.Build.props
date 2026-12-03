@@ -15,8 +15,8 @@
     <!-- CS1591: comentários XML ausentes em membros públicos não bloqueiam o build na Fase 0. -->
     <NoWarn>$(NoWarn);CS1591</NoWarn>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
-    <Version>0.0.2</Version>
-    <InformationalVersion>0.0.2-fase00</InformationalVersion>
+    <Version>0.0.3</Version>
+    <InformationalVersion>0.0.3-fase00</InformationalVersion>
     <Company>Kaguya Game Core</Company>
     <Product>Kaguya Game Core</Product>
     <NeutralLanguage>pt-BR</NeutralLanguage>

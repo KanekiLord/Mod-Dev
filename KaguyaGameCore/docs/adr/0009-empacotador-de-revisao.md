@@ -1,6 +1,6 @@
 # ADR 0009 — Empacotador de revisão em C# e scripts finos
 
-**Status:** Proposto (revisado na Rev 02 — KGC-001, KGC-002, KGC-007) · **Data:** 2026-11-29, revisado 2026-11-30
+**Status:** Proposto (revisado nas Revs 02 e 03 — KGC-001, 002, 007, 009, 010, 011, 013) · **Data:** 2026-11-29, revisado 2026-11-30
 
 ## Contexto
 §13 exige ZIP com raiz única, fontes completos, manifesto SHA-256, árvore, evidências sanitizadas, diff, exclusão de
@@ -37,6 +37,32 @@ links/reparse points e dados sensíveis, verificação antes da entrega e SHA-25
   (`MaxTotalBytes`, 64 MiB) aplicados **antes de ler** cada arquivo e ao adicionar entradas geradas; SHA-256 por stream na
   verificação e no hash externo; ZIP e `.sha256` escritos como `.partial`, verificados e só então renomeados; qualquer
   falha remove os parciais. Mesmas entradas + mesmo `createdUtc` ⇒ ZIP byte a byte idêntico (testado).
+
+## Revisão 03 (achados da auditoria da Rev 02)
+- **KGC-009 — snapshot e raízes:** as fontes vêm do **commit** (`git ls-tree` + `git cat-file blob`), imutável e
+  verificável pelo hash registrado no manifesto (`sourceSnapshot: git-commit`); links versionados (modo 120000) e
+  submódulos são excluídos. A CLI exige o snapshot por padrão (`--allow-filesystem-snapshot` para o modo sem git,
+  registrado como `filesystem-nao-verificavel`). Arquivo obrigatório ausente **ou excluído** (por exemplo, link) impede a
+  geração. A versão do projeto é lida da entrada validada do snapshot, nunca do disco. Raiz do projeto, destino e
+  evidências são recusados se o próprio caminho ou **qualquer ancestral** for vinculado (política: informar o caminho
+  canônico). Evidências são percorridas manualmente, verificando cada diretório **antes** de descer; cada arquivo é lido
+  com verificação antes e depois (tipo, tamanho, data) — proteção equivalente a snapshot para o que não está no git.
+  Junctions nativas são classificadas separadamente (`ReparseKind.Junction`, marca do reparse point via `FindFirstFileW`;
+  caminho só do Windows, NOT_RUN no ambiente Linux).
+- **KGC-010 — publicação:** uma geração por destino (mutex nomeado derivado do caminho canônico; concorrente recusada);
+  parciais com identificador da execução; limpeza só do que a execução criou; marcador `.zip.publishing` entre a
+  verificação e as renomeações; a renomeação do ZIP é o ponto sem retorno; estados `Absent`/`Complete`/`Incomplete`/`Corrupt`
+  consultáveis (`--inspect`); qualquer estado diferente de `Absent` impede nova geração (revisão imutável).
+- **KGC-011 — relatórios:** `TestReportValidator` valida cada documento por inteiro antes de agregar (campos obrigatórios,
+  inteiros não negativos, soma por status, lista de casos por status, suítes identificadas) e o par CTRF/JUnit (mesmas
+  suítes e contagens). Relatório presente inválido, duplicado, sem par ou de formato declarado ausente bloqueia a
+  publicação; o resumo nunca é `PASS` nesses casos. Ausência planejada de formato (TRX) é declarada no manifesto
+  (`testReports.plannedAbsentFormats`).
+- **KGC-013 — limites:** `BoundedProcess` lê stdout com limite de bytes e prazo, drena stderr sem materializar e encerra o
+  git filho (e a sua árvore) ao estourar; cada leitura usa o menor limite restante (por arquivo, por saída git, orçamento
+  agregado); enumeração de fontes, árvore do commit e evidências limitada (`MaxEnumeratedEntries`). Diff acima do limite ⇒
+  `changes/DIFF_EXCLUDED.md` com diagnóstico, demais arquivos do protocolo preservados; árvore do commit acima do limite ⇒
+  erro explícito e nenhum artefato.
 
 ## Alternativas
 `Compress-Archive` em PowerShell: sem verificação, sem controle de reparse points, não testável aqui.

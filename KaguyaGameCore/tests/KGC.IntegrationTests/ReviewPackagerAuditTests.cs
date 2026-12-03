@@ -291,26 +291,11 @@ public sealed class ReviewPackagerAuditTests : IDisposable
     private void WriteReports(string module, int tests, int failures, int skipped, string suiteName)
     {
         var dir = Path.Combine(Evidence, "test-results", module, "net10.0_x64");
-        var junit = new XDocument(new XElement(
-            "testsuites",
-            new XAttribute("tests", tests),
-            new XAttribute("failures", failures),
-            new XAttribute("errors", 0),
-            new XElement(
-                "testsuite",
-                new XAttribute("name", suiteName),
-                new XAttribute("tests", tests),
-                new XAttribute("failures", failures),
-                new XAttribute("errors", 0),
-                new XAttribute("skipped", skipped),
-                new XAttribute("hostname", "MAQUINA-AUDITORIA"),
-                new XElement("testcase", new XAttribute("name", "Caso(status: \"PASS\", texto: 'ação & <teste>')")),
-                new XElement("system-out", $"executado em {Root}/tests por pessoaauditoria"))));
         Directory.CreateDirectory(dir);
-        junit.Save(Path.Combine(dir, "tests.junit.xml"));
-        Write(
-            Path.Combine(dir, "tests.ctrf.json"),
-            $$"""{ "results": { "tool": { "name": "xunit" }, "summary": { "tests": {{tests}}, "passed": {{tests - failures - skipped}}, "failed": {{failures}}, "skipped": {{skipped}}, "pending": 0, "other": 0 }, "extra": { "filePath": "{{Root}}/tests/{{module}}.dll", "contato": "{{SyntheticEmail}}" } } }""");
+        ReportFactory.Junit(suiteName, tests - failures - skipped, failures, skipped, "MAQUINA-AUDITORIA", $"executado em {Root}/tests por pessoaauditoria")
+            .Save(Path.Combine(dir, "tests.junit.xml"));
+        var extra = new System.Text.Json.Nodes.JsonObject { ["contato"] = SyntheticEmail, ["filePath"] = $"{Root}/tests/{module}.dll" };
+        Write(Path.Combine(dir, "tests.ctrf.json"), ReportFactory.Ctrf(suiteName, tests - failures - skipped, failures, skipped, extra).ToJsonString());
     }
 
     [Fact]
@@ -330,7 +315,7 @@ public sealed class ReviewPackagerAuditTests : IDisposable
             var suite = xml.Root!.Element("testsuite")!;
             Assert.StartsWith("<KGC_ROOT>/tests/", suite.Attribute("name")!.Value, StringComparison.Ordinal);
             Assert.Equal("<HOST>", suite.Attribute("hostname")!.Value);
-            Assert.Equal("Caso(status: \"PASS\", texto: 'ação & <teste>')", suite.Element("testcase")!.Attribute("name")!.Value);
+            Assert.Equal(ReportFactory.SpecialCaseName, suite.Element("testcase")!.Attribute("name")!.Value);
             Assert.DoesNotContain(Root, xmlText, StringComparison.Ordinal);
             Assert.DoesNotContain("pessoaauditoria", xmlText, StringComparison.Ordinal);
 
@@ -351,7 +336,7 @@ public sealed class ReviewPackagerAuditTests : IDisposable
         WriteReports("KGC.UnitTests", 10, 0, 0, "suite");
         Write(
             Path.Combine(Evidence, "test-results", "KGC.UnitTests", "net10.0_x64", "tests.ctrf.json"),
-            """{ "results": { "summary": { "tests": 9, "passed": 9, "failed": 0, "skipped": 0 } } }""");
+            ReportFactory.Ctrf("suite", 9, 0, 0).ToJsonString()); // CTRF íntegro, mas com 9 casos contra 10 no JUnit
 
         var result = ReviewPackageBuilder.Build(Options(), Sanitizer());
 

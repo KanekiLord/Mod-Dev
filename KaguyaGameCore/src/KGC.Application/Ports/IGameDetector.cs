@@ -1,5 +1,6 @@
 using KGC.Domain.Processes;
 using KGC.Domain.Profiles;
+using KGC.Domain.Safety;
 
 namespace KGC.Application.Ports;
 
@@ -10,17 +11,24 @@ public enum GameDetectionStatus
     NotRunning,
     Confirmed,
     Ambiguous,
+
+    /// <summary>Um único candidato por caminho, mas sua identidade não é autorizável na sessão (KGC-014).</summary>
+    CandidateNotAuthorizable,
 }
 
 /// <param name="Status">Situação da detecção.</param>
-/// <param name="Game">Instância confirmada; somente quando <paramref name="Status"/> é Confirmed.</param>
-/// <param name="Candidates">Instâncias candidatas encontradas.</param>
+/// <param name="Confirmation">Confirmação única de sessão; somente quando <paramref name="Status"/> é Confirmed.</param>
+/// <param name="Candidates">Instâncias candidatas por caminho (candidato NÃO é sessão confirmada).</param>
 /// <param name="Explanation">Explicação em pt-BR.</param>
 public sealed record GameDetectionResult(
     GameDetectionStatus Status,
-    ProcessIdentity? Game,
+    SessionConfirmation? Confirmation,
     IReadOnlyList<ProcessIdentity> Candidates,
-    string Explanation);
+    string Explanation)
+{
+    /// <summary>Instância confirmada (derivada da confirmação única).</summary>
+    public ProcessIdentity? Game => Confirmation?.Game;
+}
 
 /// <summary>Detecta se o jogo de um perfil está em execução. Nunca confirma por nome ou janela em foco.</summary>
 public interface IGameDetector

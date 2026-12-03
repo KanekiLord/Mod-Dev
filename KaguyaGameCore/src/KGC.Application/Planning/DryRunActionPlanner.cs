@@ -44,7 +44,7 @@ public sealed class DryRunActionPlanner : IActionPlanner
         var context = new SafetyContext
         {
             Profile = profile,
-            ConfirmedGame = detection.Game,
+            Confirmation = detection.Confirmation,
             CurrentSessionId = snapshot.CurrentSessionId,
             KgcProcesses = request.KgcProcesses,
             UserVetoes = request.UserVetoes,
@@ -71,7 +71,8 @@ public sealed class DryRunActionPlanner : IActionPlanner
             actions.Add(PlanPriority(game, PriorityClass.AboveNormal, "Elevar levemente a prioridade do jogo confirmado (perfil).", context));
         }
 
-        var sessionConfirmed = detection.Status == GameDetectionStatus.Confirmed && game is not null;
+        // Uma única fonte: a mesma confirmação vai para a política (contexto) e para o plano/CLI (KGC-014).
+        var sessionConfirmed = detection.Confirmation is not null && game is not null;
         if (!sessionConfirmed)
         {
             notes.Add("Sem sessão de jogo confirmada: somente diagnóstico e sugestões informativas; nenhuma ação é elegível.");

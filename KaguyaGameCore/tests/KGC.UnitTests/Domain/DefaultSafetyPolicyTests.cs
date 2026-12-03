@@ -460,26 +460,103 @@ public sealed class DefaultSafetyPolicyTests
         Assert.Equal(DenialReason.RequiredAttributeMissing, Evaluate(TestData.PriorityProposal(target, PriorityClass.BelowNormal), target).Reason);
     }
 
+    private static ActionProposal PowerProposal(Guid desired) => TestData.PriorityProposal(TestData.Browser(), PriorityClass.Normal) with
+    {
+        Kind = ActionKind.SetPowerPlan,
+        TargetProcess = null,
+        Scope = ActionScope.Global,
+        ObservedState = new PowerPlanState(Guid.Parse("381b4222-f694-41f0-9685-ff5bb260df2e")),
+        DesiredState = new PowerPlanState(desired),
+    };
+
+    // ---------- KGC-015: energia indisponível até coordenação provada e autorizada ----------
+
     [Fact]
-    public void PlanoDeEnergia_SomenteGuidDoPerfil_ComEstadoAnteriorLido()
+    public void PlanoDeEnergia_PorPadrao_Indisponivel_MesmoComPerfilESessaoValidos()
     {
         var plan = Guid.Parse("8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c");
-        var proposal = TestData.PriorityProposal(TestData.Browser(), PriorityClass.Normal) with
-        {
-            Kind = ActionKind.SetPowerPlan,
-            TargetProcess = null,
-            Scope = ActionScope.Global,
-            ObservedState = new PowerPlanState(Guid.Parse("381b4222-f694-41f0-9685-ff5bb260df2e")),
-            DesiredState = new PowerPlanState(plan),
-        };
 
-        Assert.True(_policy.Evaluate(proposal, null, TestData.Context(TestData.Profile(powerPlan: plan))).IsAllowed);
-        Assert.Equal(DenialReason.NoConfirmedSession, _policy.Evaluate(proposal, null, TestData.Context(TestData.Profile(powerPlan: plan), noSession: true)).Reason);
-        Assert.Equal(DenialReason.NotAuthorizedByProfile, _policy.Evaluate(proposal, null, TestData.Context(TestData.Profile(powerPlan: Guid.NewGuid()))).Reason);
-        Assert.Equal(DenialReason.ModeDoesNotAllow, _policy.Evaluate(proposal, null, TestData.Context(TestData.Profile(ProfileMode.Leve, powerPlan: plan))).Reason);
+        var decision = _policy.Evaluate(PowerProposal(plan), null, TestData.Context(TestData.Profile(powerPlan: plan)));
+
+        Assert.False(decision.IsAllowed);
+        Assert.Equal(DenialReason.ResourceCoordinationNotProven, decision.Reason);
+        Assert.Equal(GlobalResourceGate.Disabled, TestData.Context(TestData.Profile()).PowerPlanGate);
+    }
+
+    [Fact]
+    public void PlanoDeEnergia_CoordenacaoProvadaSemAutorizacao_Indisponivel()
+    {
+        var plan = Guid.Parse("8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c");
+
+        var decision = _policy.Evaluate(PowerProposal(plan), null, TestData.Context(TestData.Profile(powerPlan: plan), powerGate: new GlobalResourceGate(true, false)));
+
+        Assert.Equal(DenialReason.OwnerAuthorizationMissing, decision.Reason);
+    }
+
+    [Fact]
+    public void PlanoDeEnergia_PortaoAberto_DemaisRegrasContinuamValendo()
+    {
+        // Cenário FUTURO simulado: só alcançável em código/teste; nenhum caminho de configuração abre o portão hoje.
+        var plan = Guid.Parse("8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c");
+        var open = new GlobalResourceGate(true, true);
+        var proposal = PowerProposal(plan);
+
+        Assert.True(_policy.Evaluate(proposal, null, TestData.Context(TestData.Profile(powerPlan: plan), powerGate: open)).IsAllowed);
+        Assert.Equal(DenialReason.NoConfirmedSession, _policy.Evaluate(proposal, null, TestData.Context(TestData.Profile(powerPlan: plan), noSession: true, powerGate: open)).Reason);
+        Assert.Equal(DenialReason.NotAuthorizedByProfile, _policy.Evaluate(proposal, null, TestData.Context(TestData.Profile(powerPlan: Guid.NewGuid()), powerGate: open)).Reason);
+        Assert.Equal(DenialReason.ModeDoesNotAllow, _policy.Evaluate(proposal, null, TestData.Context(TestData.Profile(ProfileMode.Leve, powerPlan: plan), powerGate: open)).Reason);
         Assert.Equal(
             DenialReason.PreviousStateUnknown,
-            _policy.Evaluate(proposal with { ObservedState = new UnknownState("x") }, null, TestData.Context(TestData.Profile(powerPlan: plan))).Reason);
+            _policy.Evaluate(proposal with { ObservedState = new UnknownState("x") }, null, TestData.Context(TestData.Profile(powerPlan: plan), powerGate: open)).Reason);
+    }
+
+    // ---------- KGC-014: confirmação única e coerente ----------
+
+    [Fact]
+    public void ConfirmacaoDeOutroPerfil_NegaJogoESegundoPlano()
+    {
+        var game = TestData.Game();
+        var browser = TestData.Browser();
+        var otherProfile = TestData.Profile() with { Id = "outro-perfil" };
+        var context = TestData.Context(TestData.Profile()) with { Confirmation = TestData.Confirm(otherProfile, game.Identity) };
+
+        Assert.Equal(DenialReason.InconsistentSessionConfirmation, _policy.Evaluate(TestData.PriorityProposal(game, PriorityClass.AboveNormal), game, context).Reason);
+        Assert.Equal(DenialReason.InconsistentSessionConfirmation, _policy.Evaluate(TestData.PriorityProposal(browser, PriorityClass.BelowNormal), browser, context).Reason);
+    }
+
+    [Fact]
+    public void ConfirmacaoDeOutraSessao_NegaTodasAsAcoes()
+    {
+        var gameOtherSession = TestData.Proc(5000, "jogo.exe", TestData.GamePath, session: 2);
+        var browser = TestData.Browser();
+        var profile = TestData.Profile();
+        var context = TestData.Context(profile) with { Confirmation = TestData.Confirm(profile, gameOtherSession.Identity, currentSessionId: 2) };
+
+        Assert.Equal(DenialReason.InconsistentSessionConfirmation, _policy.Evaluate(TestData.PriorityProposal(browser, PriorityClass.BelowNormal), browser, context).Reason);
+    }
+
+    [Theory]
+    [InlineData("outra-sessao")]
+    [InlineData("sessao-0")]
+    [InlineData("dono-desconhecido")]
+    [InlineData("outro-usuario")]
+    [InlineData("sem-classificacao")]
+    [InlineData("caminho-diferente")]
+    public void CandidatoNaoAutorizavel_NaoViraSessaoConfirmada(string caso)
+    {
+        var profile = TestData.Profile();
+        var candidate = caso switch
+        {
+            "outra-sessao" => TestData.Proc(5000, "jogo.exe", TestData.GamePath, session: 2),
+            "sessao-0" => TestData.Proc(5000, "jogo.exe", TestData.GamePath, session: 0),
+            "dono-desconhecido" => TestData.Proc(5000, "jogo.exe", TestData.GamePath, owner: ProcessOwnerKind.Unknown),
+            "outro-usuario" => TestData.Proc(5000, "jogo.exe", TestData.GamePath, owner: ProcessOwnerKind.OtherUser),
+            "sem-classificacao" => TestData.Proc(5000, "jogo.exe", TestData.GamePath, category: ProcessCategory.Unverified),
+            _ => TestData.Proc(5000, "jogo.exe", @"C:\KGC-Fixture\Outro\jogo.exe"),
+        };
+
+        Assert.Null(SessionConfirmation.TryCreate(profile, candidate, TestData.UserSession, out var reason));
+        Assert.False(string.IsNullOrWhiteSpace(reason));
     }
 
     [Fact]

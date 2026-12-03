@@ -8,8 +8,8 @@ Nenhuma alteração real no Windows nas Fases 0–2.
 
 | Fase | Estado técnico | Autorização do proprietário | Última revisão |
 |---|---|---|---|
-| 0 — Fundação | Rev 01 **REPROVADA** (2026-11-30); Rev 02 entregue, **aguardando revalidação técnica** | — | Rev 02 |
-| 1 — Diagnóstico | **Não iniciada**: bloqueada até a liberação técnica da Fase 00 Rev 02 | Concedida em 2026-11-30 (registrada no Plano Mestre v1.1) | — |
+| 0 — Fundação | Rev 01 **REPROVADA**; Rev 02 com novos achados (KGC-009…015, classificação formal não recebida); Rev 03 entregue, **aguardando revalidação técnica** | — | Rev 03 |
+| 1 — Diagnóstico | **Não iniciada**: bloqueada até a liberação técnica da Fase 00 | Concedida em 2026-11-30 (registrada no Plano Mestre v1.1) | — |
 | 2–9 | Não iniciadas | Não autorizadas | — |
 
 Legenda de status de tarefa: `[x]` feito e verificado neste ambiente · `[~]` feito, verificação real pendente
@@ -54,6 +54,18 @@ scripts de build/test/export, roadmap.
 | KGC-007 (P2) | Orçamento agregado na leitura, hash por stream, saída parcial, checksum reproduzível; orçamento de medição por recurso | [x] | `Kgc007_*`, `BENCHMARK_PLAN.md` |
 | KGC-008 (P2) | Zero ações elegíveis sem sessão confirmada; sugestões informativas | [x] | `SemSessaoConfirmada_*`, `Plan_DryRun_JogoAusente_*` |
 
+### Revisão 03 — correções do plano de correção da Rev 02
+
+| Achado | Tarefa | Status | Evidência |
+|---|---|---|---|
+| KGC-009 | Snapshot do commit; obrigatório excluído bloqueia; versão da entrada validada; raízes e ancestrais sem links; evidências verificadas antes de descer; junction classificada à parte | [x] (junction: [~] NOT_RUN) | `Kgc009_*`, ADR 0009 |
+| KGC-010 | Geração serializada por destino; parciais por execução; marcador; estados consultáveis | [x] | `Kgc010_*` |
+| KGC-011 | Validação completa por documento e por par; ausência planejada no manifesto; amostra real do xUnit com ignorado | [x] | `Kgc011_*`, `tests/fixtures/reports/xunit-amostra` |
+| KGC-012 | Invariantes I1–I5, tabela A0–A10, alvo morto × inacessível, read-back corrigido, limites de notificação | [x] design | ADR 0005 §§2–5; testes JA/TGT/REC exigidos antes do gate |
+| KGC-013 | Git e enumeração limitados (bytes, prazo, itens), menor limite restante | [x] | `Kgc013_*` |
+| KGC-014 | Confirmação única autorizável, usada pela política e pela CLI | [x] | `SessionConfirmation`, testes de política/planejador/CLI |
+| KGC-015 | Posse por thread (design) e energia indisponível na política | [x] política; [x] design | `PlanoDeEnergia_*`, ADR 0005 §6.2; testes THR exigidos antes do gate |
+
 ---
 
 ## Fase 1 — Diagnóstico (não autorizada)
@@ -97,7 +109,7 @@ alterações manuais posteriores (conflito), dois jogos (sessão compartilhada),
 leitura-modificação-escrita e snapshot obtido do mesmo handle da chamada), plano de energia opcional
 (`PowerGetActiveScheme`/`PowerSetActiveScheme`) **somente se D-02 e a prova de exclusão global forem aprovadas**, recovery
 independente (`KGC.Recovery`) com transferência pelo mutex de escritor, testes reais em processo descartável próprio em VM.
-**Gate:** testes REC-R1…R17, REC-CAP e CON-1…6 aprovados (simulados na Fase 2, reais na Fase 3), rollback/crash test no
+**Gate:** testes JA-*, TGT-*, REC-*, THR-* e CON-* aprovados (simulados na Fase 2, reais na Fase 3), rollback/crash test no
 Windows, evidência de read-back, decisão D-01 registrada, sem falhas críticas. Se não autorizado a testar: entregar com
 testes simulados e status bloqueado para validação real.
 

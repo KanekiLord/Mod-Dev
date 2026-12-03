@@ -21,6 +21,8 @@ public enum DenialReason
     ForbiddenState,
     UnauthorizedStateTransition,
     ActionNotEnabled,
+    ResourceCoordinationNotProven,
+    OwnerAuthorizationMissing,
 
     // Veto explícito do usuário
     UserVeto,
@@ -30,6 +32,7 @@ public enum DenialReason
     DiagnosticMode,
     ModeDoesNotAllow,
     NoConfirmedSession,
+    InconsistentSessionConfirmation,
     NotAuthorizedByProfile,
     AntiCheatNotCleared,
     AntiCheatPresent,

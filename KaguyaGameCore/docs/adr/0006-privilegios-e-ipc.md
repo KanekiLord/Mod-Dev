@@ -1,6 +1,6 @@
 # ADR 0006 — Fronteiras de privilégio e IPC
 
-**Status:** Proposto (revisado na Rev 02 — KGC-005) · **Data:** 2026-11-29, revisado 2026-11-30
+**Status:** Proposto (revisado nas Revs 02 e 03 — KGC-005, KGC-015) · **Data:** 2026-11-29, revisado 2026-11-30
 
 ## Contexto
 §3.2: primeira versão na sessão interativa como usuário normal; negação de acesso não justifica elevar tudo; broker só com
@@ -24,6 +24,13 @@ necessidade comprovada; serviço não interage com UI/sessão 0; IPC autenticado
 - O IPC nunca cruza sessões: o pipe aceita somente clientes do mesmo SID e da mesma sessão (`GetNamedPipeClientSessionId`).
 - Recovery e Agent coordenam pelo mutex de escritor e pelo heartbeat (ADR 0005 §6); nenhum dos dois expõe comando de
   mutação por IPC a terceiros.
+- **Posse por thread (KGC-015):** o mutex de escritor pertence à thread que o adquiriu. Toda escrita (journal, âncora,
+  heartbeat, API mutante) ocorre na thread escritora dedicada, verificada por `WriterToken` (thread + epoch). Perda da
+  thread, worker ativo, handoff limpo e escritor travado seguem o contrato do ADR 0005 §6.2.
+- **Recursos globais na política (KGC-015):** a avaliação de plano de energia passa primeiro por
+  `SafetyContext.PowerPlanGate` (`GlobalResourceGate.Disabled` por padrão): sem coordenação provada ⇒
+  `ResourceCoordinationNotProven`; sem autorização ⇒ `OwnerAuthorizationMissing`. Não há caminho de configuração que abra
+  o portão no escopo atual; a indisponibilidade é estrutural, não uma mensagem de aviso.
 
 ## Consequências
 Algumas otimizações ficarão indisponíveis para processos elevados; isso é aceito e comunicado na UI/CLI.
