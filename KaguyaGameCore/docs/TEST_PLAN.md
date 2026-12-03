@@ -7,6 +7,8 @@
 | `Unit` | `tests/KGC.UnitTests` | Sim | Nenhum |
 | `Safety` | subconjunto de `Unit` (política, zero mutação, arquitetura) | Sim | Nenhum |
 | `Integration` | `tests/KGC.IntegrationTests` | Sim | Sistema de arquivos temporário; `git` opcional (teste pula com motivo se ausente) |
+| `Privacy` | subconjunto (abreviação de caminhos, contrato JSON do inventário) | Sim | Nenhum |
+| `WindowsReadOnly` | `tests/KGC.IntegrationTests/WindowsReadOnlyTests.cs` (Fase 1) | Compilados e listados, mas **ignorados** sem opt-in (`NOT_RUN`) | Windows real, `KGC_RUN_WINDOWS_READONLY=1` via `scripts/test-windows-readonly.ps1`; somente leitura, sem administrador |
 | `WindowsSmoke` | `tests/KGC.WindowsSmokeTests` (Fase 3) | **Nunca** pelos scripts | Windows real/VM, autorização explícita, processo descartável próprio |
 
 `scripts/test.*` sempre passa `--filter-not-trait Category=WindowsSmoke`. Smoke tests mutantes terão script próprio,
@@ -19,6 +21,21 @@ obrigatório no .NET 10 SDK com xUnit v3 4.x). Relatórios: CTRF JSON (`tests.ct
 (`tests.junit.xml`) por módulo. **TRX não é produzido** nesta configuração (exigiria o pacote
 `Microsoft.Testing.Extensions.TrxReport`; não adicionado na Fase 0 — ver H-07). Nomes de relatório são fixos porque o
 padrão do xUnit inclui usuário e máquina no nome do arquivo.
+
+## Cobertura de risco da Fase 1 (diagnóstico somente leitura)
+
+| Risco / requisito (§§5.1, 5.2, 5.4, 7, 12) | Testes | Onde roda |
+|---|---|---|
+| Zero mutação: só APIs de leitura, direitos fixos, sem portas mutantes | `PlatformWindowsArchitectureTests`: `SomenteEntradasDaAllowlistSomenteLeitura_SaoDeclaradas`, `ApisMutantesConhecidas_NaoSaoDeclaradas`, `DireitosDeAcesso_SaoSomenteConsultaLimitadaETokenQuery`, `AberturaDeProcessoEToken_SoPeloPontoUnicoComDireitoFixo` (IL; validado por mutação 0x1000→0x1400), `Plataforma_NaoImplementaPortaMutante`, `Plataforma_NaoReferenciaApisGerenciadasQueAlteram...`, `DependenciasDaPlataforma_SaoUnidirecionais`; `ArchitectureTests.DependenciasSaoUnidirecionais` | Qualquer SO |
+| Layout das estruturas nativas | `EstruturasNativas_TemTamanhoDoWindowsX64` (PROCESSENTRY32W 568, MEMORYSTATUSEX 64, PERFORMANCE_INFORMATION 104, PROCESS_MEMORY_COUNTERS_EX 80, throttling 12, PDH 16/24) | Qualquer SO x64 |
+| Identidade pelo mesmo handle; falhas sem exceção | `ProcessInventoryAssemblerTests`: legível/handle fechado, encerrado entre enumeração e abertura, acesso negado, sem criação/sessão, atributos opcionais ilegíveis, enumeração defasada, PID 0, enumeração falha, memória pelo mesmo handle | Qualquer (leitor falso) |
+| Classificação positiva só com todos os fatos (ADR 0014) | `ProcessClassifierTests` (cada regra e cada fato ausente; prefixo por segmento) | Qualquer |
+| Detecção manual com identidade real; nada elegível sem direito de alteração | `LiveInventoryPlanningTests` (confirmado ⇒ `InsufficientAccess`; elevado/outro usuário/sessão 0/caminho ilegível ⇒ não confirmado; mesmo nome em outro caminho ⇒ não é o jogo) | Qualquer (leitor falso) |
+| Unidades e normalização de CPU | `CpuMathTests`, `ProcessCpuUsageTests` (núcleos lógicos, PID reutilizado, contador regrediu, >100 %, processo novo) | Qualquer |
+| Sensores: unidade, qualidade, ausência ≠ zero | `SystemMetricsTests` (memória, disco, núcleo, paginação, primeira coleta de taxa, faixa de percentual, frequência nominal/efetiva/razão) | Qualquer |
+| Privacidade da saída | `PathPrivacyTests`, `InventoryOutputContractTests` | Qualquer |
+| CLI | `CliEndToEndTests`: doctor schemaVersion 2, comandos reais fora do Windows ⇒ código 3, `plan` exige exatamente uma origem, intervalos inválidos | Qualquer |
+| Comportamento REAL do Windows | `WindowsReadOnlyTests`: enumeração contém o próprio processo; identidade do próprio processo pelo mesmo handle confere com o runtime; System/sessão 0 nunca `UserApplication`; todo acesso `QueryLimited`; duas coletas de sensores válidas | **Somente Windows com opt-in — NOT_RUN nesta revisão** |
 
 ## Cobertura de risco da Fase 0
 
@@ -67,9 +84,9 @@ autorizada, processo descartável próprio). Cada um verifica a decisão **e** o
 
 ## Matriz de execução por fase e ambiente
 
-Cada grupo de testes com a fase em que é exigido, o ambiente onde roda e o estado **nesta revisão (Fase 00 Rev 03)**.
+Cada grupo de testes com a fase em que é exigido, o ambiente onde roda e o estado **nesta revisão (Fase 01 Rev 01)**.
 
-| Grupo | Fase do gate | Ambiente exigido | Ambiente desta execução | Estado Rev 03 |
+| Grupo | Fase do gate | Ambiente exigido | Ambiente desta execução | Estado Fase 01 Rev 01 |
 |---|---|---|---|---|
 | Unitários de domínio/política/planejador (KGC-003, 008, 014, 015) | 0 | Qualquer (.NET 10) | Contêiner Linux x64, .NET SDK 10.0.404 | Executado — PASS |
 | Arquitetura (zero mutação, somente ações reversíveis) | 0 | Qualquer | Contêiner Linux | Executado — PASS |
@@ -77,21 +94,35 @@ Cada grupo de testes com a fase em que é exigido, o ambiente onde roda e o esta
 | Empacotador (KGC-001, 002, 007, 009, 010, 011, 013) | 0 | Qualquer; links simbólicos e `/bin/sh` em Unix | Contêiner Linux | Executado — PASS |
 | Empacotador — junction nativa | 0 | Windows | — | **NOT_RUN** (teste marcado como ignorado fora do Windows) |
 | Scripts `.ps1` | 0 | Windows (PowerShell) | — | **NOT_RUN** |
-| Inventário somente leitura real | 1 | Windows real ou VM, autorizado | — | Não iniciado (Fase 1) |
+| Arquitetura da plataforma (allowlist, direitos no IL, layout) | 1 | Qualquer | Contêiner Linux | Executado — PASS |
+| Inventário, classificação, detecção manual, sensores (leitor falso) | 1 | Qualquer | Contêiner Linux | Executado — PASS |
+| `WindowsReadOnly` (inventário e sensores reais) | 1 | Windows real, opt-in, sem administrador | — | **NOT_RUN** (ignorados com motivo) |
+| `kgc inventory`/`sensors`/`plan --live`/`doctor` reais | 1 | Windows real | — | **NOT_RUN** (fora do Windows: código 3, verificado) |
 | JA-*, TGT-*, REC-*, THR-*, CON-* simulados | 2 | Qualquer, adaptador falso | — | Não iniciado (Fase 2) |
 | JA-*, TGT-*, REC-*, THR-*, CON-* reais; smoke tests | 3 | VM Windows autorizada, processo descartável | — | Não iniciado (Fase 3) |
 | Benchmark A/B | 4/6/7 | Máquina de referência autorizada | — | Não iniciado |
 
 ## Pendente por fase (resumo)
 
-- **Fase 1:** inventário real somente leitura em Windows (autorizado), processo encerrado durante leitura, acesso negado,
-  unidades/normalização de CPU por núcleo, perda de sensores.
+- **Fase 1 (pendente no Windows):** `scripts/test-windows-readonly.ps1`, `kgc doctor`, `kgc inventory --json`,
+  `kgc sensors --json` e `kgc plan --dry-run --live` em Windows real sem administrador; confirmar códigos de erro (H-28),
+  contadores PDH, layout em execução real. Lógica de falhas (encerrado, acesso negado, PID reutilizado, sensor ausente)
+  já coberta com leitor falso.
 - **Fase 2 (simulado):** erro após intenção, falha após mutação antes de commit, crash no rollback, rollback repetido,
   journal truncado/corrompido, falta de espaço, concorrência, alterações manuais, dois jogos, alvo desaparecido,
   privilégio insuficiente, desligamento, consentimento expirado, histerese/cooldown.
 - **Fase 3 (Windows/VM autorizado):** processo descartável próprio — ler/aplicar/restaurar prioridade e EcoQoS; sem admin;
   kill do motor; reinício; logout; sleep/resume; pasta sem permissão; plano de energia só com autorização separada.
 - IPC com caller não autorizado quando existir IPC.
+
+## O que NÃO foi executado na Fase 1 (Rev 01)
+
+| Item | Motivo |
+|---|---|
+| `WindowsReadOnlyTests` (4 testes) | Ambiente é contêiner Linux; testes ignorados com motivo `NOT_RUN: exige Windows real.` |
+| `kgc inventory`, `kgc sensors`, `kgc plan --live`, sondagens do `doctor` no Windows | Idem; fora do Windows os comandos retornam código 3 sem simular resultado |
+| `scripts/test-windows-readonly.ps1` e demais `.ps1` | PowerShell/Windows indisponíveis no ambiente |
+| Junction nativa no empacotador | Só existe no Windows |
 
 ## O que NÃO foi executado na Fase 0
 

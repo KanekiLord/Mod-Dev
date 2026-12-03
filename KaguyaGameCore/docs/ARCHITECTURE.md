@@ -1,6 +1,6 @@
 # Arquitetura
 
-Estado: Fase 0. Decisões detalhadas em `docs/adr/`. Este documento descreve o que existe e para onde cada peça vai.
+Estado: Fase 1 (diagnóstico somente leitura). Decisões detalhadas em `docs/adr/` (plataforma: ADR 0013; classificação: ADR 0014). Este documento descreve o que existe e para onde cada peça vai.
 
 ## Camadas e dependências
 
@@ -26,28 +26,34 @@ Estado: Fase 0. Decisões detalhadas em `docs/adr/`. Este documento descreve o q
             KGC.Recovery (Fase 3): rollback sem UI e sem motor adaptativo, lendo apenas o journal
 ```
 
-Regras verificadas por teste (`tests/KGC.UnitTests/Architecture/ArchitectureTests.cs`):
+Regras verificadas por teste (`tests/KGC.UnitTests/Architecture/ArchitectureTests.cs` e
+`PlatformWindowsArchitectureTests.cs`):
 
 - `KGC.Domain` não referencia nenhum assembly `KGC.*`.
 - `KGC.Application` referencia somente `KGC.Domain`.
-- `KGC.Infrastructure` não referencia a CLI; a CLI não referencia `Platform` na Fase 0.
-- Nenhum assembly do produto contém método P/Invoke.
-- Nenhum assembly do produto implementa `IActionExecutor`, `IPowerPlanAdapter` ou `IRecoveryJournal` na Fase 0.
+- `KGC.Platform.Windows` referencia somente `KGC.Application` e `KGC.Domain`; Domain, Application e Infrastructure não
+  referenciam a plataforma.
+- A CLI (raiz de composição) referencia exatamente Application, Domain, Infrastructure e Platform.Windows.
+- Domain, Application, Infrastructure e CLI não contêm P/Invoke nem referenciam `Marshal`.
+- `KGC.Platform.Windows` só declara entradas P/Invoke da allowlist somente leitura; nenhuma API mutante conhecida;
+  `OpenProcess`/`OpenProcessToken` só pelos pontos únicos com `PROCESS_QUERY_LIMITED_INFORMATION`/`TOKEN_QUERY`
+  (constante verificada no IL); estruturas nativas com tamanho x64 documentado.
+- Nenhum assembly do produto implementa `IActionExecutor`, `IPowerPlanAdapter` ou `IRecoveryJournal`.
 - Nenhum assembly do produto referencia `System.Diagnostics.Process`, `ProcessStartInfo`, `Microsoft.Win32.Registry`,
-  `RegistryKey`, `ServiceController` ou `Marshal`.
+  `RegistryKey` ou `ServiceController`.
 
 ## Projetos
 
 | Projeto | Alvo | Responsabilidade | Fase |
 |---|---|---|---|
 | `src/KGC.Domain` | net10.0 | Tipos de valor e invariantes; `DefaultSafetyPolicy` | 0 |
-| `src/KGC.Application` | net10.0 | Portas; `ManualPathGameDetector`; `DryRunActionPlanner`; `PlanDryRunUseCase` | 0 |
+| `src/KGC.Application` | net10.0 | Portas; `ManualPathGameDetector`; `DryRunActionPlanner`; `PlanDryRunUseCase`; Fase 1: `IProcessNativeReader`, `ProcessClassifier`, `ProcessInventoryAssembler`, `NativeProcessInventory`, `PathPrivacy`, `CpuMath`, `ProcessCpuUsage`, `SystemMetrics` | 0–1 |
 | `src/KGC.Infrastructure` | net10.0 | `SystemClock`; `GameProfileJsonReader`; `FixtureProcessInventory` | 0 |
-| `src/KGC.Cli` | net10.0 (exe `kgc`) | `doctor`, `plan --dry-run` | 0 |
+| `src/KGC.Cli` | net10.0 (exe `kgc`) | `doctor`, `plan --dry-run` (fixture ou `--live`), `inventory`, `sensors` | 0–1 |
 | `tools/KGC.ReviewPackager` | net10.0 | Pacote de revisão (ferramenta de dev, não distribuída) | 0 |
 | `tests/KGC.UnitTests` | net10.0 | Unidade, segurança, arquitetura; adaptador falso | 0 |
 | `tests/KGC.IntegrationTests` | net10.0 | CLI em processo; empacotador em diretórios temporários | 0 |
-| `src/KGC.Platform.Windows` | net10.0-windows | P/Invoke, sensores, ações reais | 1 (leitura), 3 (mutação) |
+| `src/KGC.Platform.Windows` | net10.0 + `[SupportedOSPlatform("windows")]` (ADR 0013) | Fase 1: `WindowsProcessNativeReader`, `WindowsSystemTelemetryProvider` (somente leitura); Fase 3: ações reais autorizadas | 1 (leitura), 3 (mutação) |
 | `src/KGC.Agent`, `src/KGC.Recovery` | net10.0-windows | Sessão do usuário; recuperação independente | 3 |
 | `src/KGC.Desktop` | net10.0-windows (WPF) | UI MVVM | 5 |
 | `tests/KGC.WindowsSmokeTests` | net10.0-windows | Smoke tests mutantes opt-in (`Category=WindowsSmoke`) | 3 |
@@ -84,6 +90,26 @@ kgc plan --dry-run --snapshot F --profile P
           └─ com sessão confirmada → DefaultSafetyPolicy.Evaluate (cada proposta, independente; identidade estrita,
                                      classificação positiva, estado tipado, transição exata) [KGC-003]
   → saída texto/JSON schemaVersion 2 (summary.actionsExecuted = 0, summary.informationalOnly)
+```
+
+## Fluxo do inventário real (Fase 1)
+
+```text
+kgc inventory | kgc plan --dry-run --live | kgc doctor (Windows)
+  → WindowsDiagnostics.Create()            (raiz de composição; só leitores)
+  → ProcessInventoryAssembler.Capture()
+      → EnumerateProcesses (Toolhelp32; não confiável)
+      → para cada PID ≠ 0: OpenForQuery (PROCESS_QUERY_LIMITED_INFORMATION)
+          → MESMO handle: criação, sessão, caminho, dono (TOKEN_QUERY), elevação, prioridade, EcoQoS, CPU, memória
+          → falhas: encerrado (contado), acesso negado/identidade incompleta ("sem identidade"), atributo opcional → nulo
+      → ProcessClassifier (ADR 0014) → ProcessSnapshot(Access = QueryLimited)
+  → inventory: segunda captura após --cpu-interval-ms → ProcessCpuUsage (pareado por identidade) → JSON/texto com caminhos
+    abreviados (PathPrivacy)
+  → plan --live: NativeProcessInventory → mesmo fluxo do dry-run; a política nega toda ação por InsufficientAccess
+    (a Fase 1 nunca obtém direito de alteração)
+kgc sensors (Windows)
+  → WindowsSystemTelemetryProvider: GetSystemTimes, GlobalMemoryStatusEx, K32GetPerformanceInfo, PDH (coleta-base +
+    amostra após --interval-ms) → SystemMetrics → TelemetrySample com unidade e qualidade
 ```
 
 ## Fluxo futuro de uma ação real (Fases 2–3, não implementado)

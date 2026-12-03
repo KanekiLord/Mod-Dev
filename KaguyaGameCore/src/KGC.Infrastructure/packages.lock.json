@@ -5,7 +5,7 @@
       "kgc.application": {
         "type": "Project",
         "dependencies": {
-          "KGC.Domain": "[0.0.1, )"
+          "KGC.Domain": "[0.1.0, )"
         }
       },
       "kgc.domain": {

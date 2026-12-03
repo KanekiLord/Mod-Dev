@@ -2,6 +2,46 @@
 
 Formato baseado em Keep a Changelog. Versões do projeto seguem `Directory.Build.props`.
 
+## [0.1.0-fase01] — Fase 1, Revisão 01 — 2026-12-03
+
+Diagnóstico somente leitura (Plano Mestre v1.2 §15) e ressalvas KGC-016…021 do parecer da Fase 00 Rev 03.
+Rastreabilidade em `docs/reviews/Fase_01_Rev_01/RASTREABILIDADE.md`.
+
+### Plataforma (novo: `KGC.Platform.Windows`, ADR 0013)
+- `WindowsProcessNativeReader`: Toolhelp32, `OpenProcess` só com `PROCESS_QUERY_LIMITED_INFORMATION`, leituras pelo mesmo
+  handle (criação, caminho, sessão, dono por `TOKEN_QUERY` sem armazenar SID, elevação, prioridade, EcoQoS, CPU, memória),
+  primeiro plano, processadores lógicos ativos.
+- `WindowsSystemTelemetryProvider`: `GetSystemTimes`, `GlobalMemoryStatusEx`, `K32GetPerformanceInfo`, PDH em inglês
+  (núcleos, discos físicos, paginação, frequência).
+
+### Aplicação e domínio
+- `IProcessNativeReader`/`IProcessQueryHandle`, `ProcessClassifier` (ADR 0014), `ProcessInventoryAssembler`,
+  `NativeProcessInventory`, `PathPrivacy`, `CpuMath`, `ProcessCpuUsage`, `SystemMetrics`.
+- `WindowsPath.IsUnder`; `MetricUnit.CountPerSecond` e `MetricUnit.Ratio`.
+- Defeito evitado pelo invariante do domínio: `% Processor Performance` passa de 100 com turbo; publicado como razão.
+
+### CLI
+- Novos: `kgc inventory [--json] [--cpu-interval-ms]`, `kgc sensors [--json] [--interval-ms]`,
+  `kgc plan --dry-run --live`. `doctor` com `schemaVersion` 2 (sondagens, escopo do interop, elevação real no Windows).
+- Código de saída 3 (plataforma sem suporte) e 4 (leitura indisponível).
+
+### Testes
+- `PlatformWindowsArchitectureTests` (allowlist, APIs mutantes, direitos no IL, layout), `IlCallScanner`, testes de
+  inventário, classificação, CPU, sensores, privacidade, contrato JSON e cadeia inventário → detecção → planejador.
+- `WindowsReadOnlyTests` (opt-in, NOT_RUN fora do Windows) e `scripts/test-windows-readonly.ps1`.
+
+### Ressalvas da Fase 00 Rev 03 (commit `bd2184d`)
+- KGC-016 hash dos bytes brutos das evidências; KGC-017 enumeração limitada durante a leitura; KGC-018 suíte toda ignorada
+  ⇒ INCONCLUSIVE, CTRF malformado vira erro, suítes duplicadas inválidas; KGC-019 planejador revalida qualquer detector;
+  KGC-020 ADR 0005 (ordem do `NotApplied`, falha da thread escritora no .NET); KGC-021 trava de arquivo no destino.
+
+### Documentação
+- ADRs 0013 e 0014; ARCHITECTURE, API_MATRIX (Fase 1), SAFETY, THREAT_MODEL (T37–T42), TEST_PLAN (Fase 1), ROADMAP,
+  HYPOTHESES (H-27–H-36).
+
+### Mutações no sistema operacional
+- Nenhuma. Nenhuma execução no Windows nesta revisão (NOT_RUN).
+
 ## [0.0.3-fase00] — Fase 0, Revisão 03 — 2026-12-03
 
 Correções do plano de correção da Rev 02 (KGC-009 a KGC-015). Rastreabilidade em

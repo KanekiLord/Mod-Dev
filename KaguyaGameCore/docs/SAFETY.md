@@ -1,14 +1,21 @@
 # Segurança e reversibilidade
 
 Requisitos desta página são **bloqueadores de release** (Plano Mestre v1.1, §4). Estado de implementação em cada item.
-Revisado nas Revs 02 (KGC-003…006, 008) e 03 (KGC-012, 014, 015) da Fase 00.
+Revisado nas Revs 02 (KGC-003…006, 008) e 03 (KGC-012, 014, 015) da Fase 00 e na Fase 01 Rev 01 (leitura real).
 
 ## 1. Mutações que a versão atual pode fazer no sistema operacional
 
-**Nenhuma.** A Fase 0 não contém P/Invoke, não referencia `System.Diagnostics.Process`, registro ou serviços, e não
-implementa nenhuma porta mutante — verificado por `ArchitectureTests`. Arquivos gravados: `artifacts/` (ignorado pelo git),
-diretório temporário do sistema apenas durante testes (criado e removido pelo próprio teste), `bin/` e `obj/`.
-`kgc doctor` lê apenas informações do runtime; `kgc plan --dry-run` lê dois arquivos JSON informados pelo usuário.
+**Nenhuma.** A Fase 1 introduz P/Invoke **somente leitura** em `KGC.Platform.Windows` (ADR 0013): enumeração, consulta
+de processos com `PROCESS_QUERY_LIMITED_INFORMATION`, tokens com `TOKEN_QUERY`, sensores de sistema e PDH. Nenhuma API de
+alteração é declarada; nenhum assembly implementa porta mutante; os demais assemblies continuam sem P/Invoke — verificado
+por `ArchitectureTests` e `PlatformWindowsArchitectureTests` (allowlist, direitos fixos no IL, lista de APIs mutantes).
+
+Efeitos colaterais conhecidos e não mutantes: handles de consulta abertos e fechados durante a captura (impedem a
+reutilização do PID enquanto abertos); uma consulta PDH em memória durante `kgc sensors`/`doctor`. Nada é gravado no
+sistema; arquivos do projeto: `artifacts/` (ignorado pelo git), diretório temporário apenas durante testes, `bin/`, `obj/`.
+
+`kgc plan --dry-run --live` usa o inventário real, mas a Fase 1 nunca obtém direito de alteração (`Access = QueryLimited`):
+a política nega toda proposta com `InsufficientAccess` mesmo com sessão confirmada (`LiveInventoryPlanningTests`).
 
 ## 2. Ações reversíveis e sugestões (KGC-006, ADR 0012)
 

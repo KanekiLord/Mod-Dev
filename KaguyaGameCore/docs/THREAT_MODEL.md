@@ -65,6 +65,12 @@ sistema errado) tanto quanto em adversários. Revisar a cada fase que adicione f
 | T34 | Elevation | Candidato por caminho de outra sessão/dono/sem classificação vira sessão confirmada; confirmação incoerente habilita segundo plano | Confirmação única autorizável; coerência verificada pela política | Rev 03 ✔ (KGC-014) |
 | T35 | Tampering | Escrita fora da thread dona do mutex ou após perda da thread corrompe o journal | Thread escritora dedicada, `WriterToken` (thread + epoch), contrato de handoff | Design Rev 03 (KGC-015); testes THR-* antes do gate |
 | T36 | — | Plano de energia habilitado só por aviso, sem coordenação global | Portão estrutural na política | Rev 03 ✔ (KGC-015) |
+| T37 | Elevation | Interop da Fase 1 abre handle com direito de alteração ou declara API mutante | Allowlist P/Invoke, enums com valores únicos, `OpenProcess`/`OpenProcessToken` privados com ponto único verificado no IL | Fase 1 ✔ (teste; validado por mutação) |
+| T38 | Spoofing | PID reutilizado entre enumeração e leitura mistura atributos de dois processos | Todas as leituras pelo mesmo handle; nome exibido vem do caminho do handle; CPU por processo pareada por identidade | Fase 1 ✔ (leitor falso); real NOT_RUN |
+| T39 | Spoofing | Executável com nome de processo do sistema/jogo fora do caminho esperado | Nome só restringe; classificação positiva exige caminho, dono, sessão, não elevado; detecção por caminho exato | Fase 1 ✔ (ADR 0014) |
+| T40 | Information disclosure | Inventário expõe nome de usuário em caminhos, SIDs, linha de comando | `PathPrivacy`; SID descartado na plataforma; linha de comando e memória de outros processos nunca lidas | Fase 1 ✔ (`PathPrivacyTests`, `InventoryOutputContractTests`) |
+| T41 | Denial of service | Falha de leitura (acesso negado, processo encerrado, contador ausente) derruba a CLI ou vira zero | Resultados tipados com código Win32; "sem identidade"/nulo/`Unavailable` com motivo | Fase 1 ✔ (leitor falso); real NOT_RUN |
+| T42 | Tampering | Layout de estrutura nativa incorreto corrompe memória em leitura | `LibraryImport`, buffers gerenciados fixos, tamanhos x64 verificados por teste | Fase 1 ✔ (layout); execução real NOT_RUN |
 
 ## Riscos residuais conhecidos (Fase 0)
 

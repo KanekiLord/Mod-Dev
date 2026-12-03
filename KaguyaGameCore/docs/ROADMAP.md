@@ -1,6 +1,6 @@
 # Roadmap do Kaguya Game Core
 
-Fonte: Plano Mestre **v1.1** (`docs/spec/`), seções 12 e 15. Cada fase termina com pacote `KGC_Fase_XX_Rev_YY.zip`.
+Fonte: Plano Mestre **v1.2** (`docs/spec/`), seções 12 e 15. Cada fase termina com pacote `KGC_Fase_XX_Rev_YY.zip`.
 O avanço exige **duas decisões distintas**: liberação técnica da entrega (parecer da Kaguya) e autorização do proprietário.
 Nenhuma alteração real no Windows nas Fases 0–2.
 
@@ -8,8 +8,8 @@ Nenhuma alteração real no Windows nas Fases 0–2.
 
 | Fase | Estado técnico | Autorização do proprietário | Última revisão |
 |---|---|---|---|
-| 0 — Fundação | Rev 01 **REPROVADA**; Rev 02 com novos achados (KGC-009…015, classificação formal não recebida); Rev 03 entregue, **aguardando revalidação técnica** | — | Rev 03 |
-| 1 — Diagnóstico | **Não iniciada**: bloqueada até a liberação técnica da Fase 00 | Concedida em 2026-11-30 (registrada no Plano Mestre v1.1) | — |
+| 0 — Fundação | Rev 03 **APROVADA COM RESSALVAS** (2026-12-03); ressalvas KGC-016…021 tratadas na Fase 1 Rev 01 | — | Rev 03 |
+| 1 — Diagnóstico | Rev 01 entregue, **aguardando auditoria**; execução real no Windows **NOT_RUN** | Concedida em 2026-11-30; aplicada após a liberação técnica de 2026-12-03 | Rev 01 |
 | 2–9 | Não iniciadas | Não autorizadas | — |
 
 Legenda de status de tarefa: `[x]` feito e verificado neste ambiente · `[~]` feito, verificação real pendente
@@ -68,27 +68,26 @@ scripts de build/test/export, roadmap.
 
 ---
 
-## Fase 1 — Diagnóstico (não autorizada)
+## Fase 1 — Diagnóstico (liberada em 2026-12-03; Rev 01 aguardando auditoria)
 
-**Depende de:** aprovação da Fase 0.
 **Escopo:** inventário somente leitura, identidade, sensores CPU/RAM/disco, detecção manual de jogo, CLI `doctor`/`inventory`, fixtures.
+**Gate:** prova de zero mutação, unidades corretas, falhas tratadas.
 
-Tarefas planejadas:
-1. Projeto `KGC.Platform.Windows` (`net10.0-windows`), primeiras P/Invoke **somente leitura** via `LibraryImport`
-   (`OpenProcess` com `PROCESS_QUERY_LIMITED_INFORMATION`, `GetProcessTimes`, `QueryFullProcessImageNameW`,
-   `ProcessIdToSessionId`, `GetPriorityClass`, `GetProcessInformation(ProcessPowerThrottling)`), `SafeHandle` em tudo.
-2. `WindowsProcessInventory : IProcessInventory` (enumeração via `EnumProcesses` ou Toolhelp, leitura por handle,
-   classificação de proprietário sem armazenar SID, elevação via token).
-3. Coletores CPU (`GetSystemTimes`, delta por processo normalizado por núcleos lógicos), RAM (`GlobalMemoryStatusEx`,
-   `GetPerformanceInfo`), disco (PDH) com `SampleQuality` correta.
-4. Classificação verificada (caminho do sistema, serviços, assinatura quando viável) → `ProcessCategory`.
-5. `kgc inventory` (texto/JSON, caminhos abreviados, sem linha de comando).
-6. Capability probes registrados em `docs/API_MATRIX.md`.
+| # | Tarefa | Status | Evidência |
+|---|---|---|---|
+| 1.1 | `KGC.Platform.Windows` com `LibraryImport` somente leitura e `SafeHandle` (ADR 0013) | [~] | Compila; execução real NOT_RUN |
+| 1.2 | Allowlist P/Invoke, direitos fixos verificados no IL, layout x64 | [x] | `PlatformWindowsArchitectureTests` (mutação 0x1000→0x1400 reprovada) |
+| 1.3 | Inventário com identidade pelo mesmo handle; falhas tratadas sem exceção | [x] lógica · [~] real | `ProcessInventoryAssemblerTests`; `WindowsReadOnlyTests` NOT_RUN |
+| 1.4 | Classificação verificada (ADR 0014), sem Authenticode | [x] lógica · [~] real | `ProcessClassifierTests` |
+| 1.5 | Detecção manual com inventário real (`plan --dry-run --live`) | [x] lógica · [~] real | `LiveInventoryPlanningTests` |
+| 1.6 | Sensores CPU (total, núcleo, frequência, por processo), RAM (sistema, commit, por processo, paginação), disco (PDH) | [x] cálculos · [~] real | `CpuMathTests`, `ProcessCpuUsageTests`, `SystemMetricsTests` |
+| 1.7 | CLI `inventory`, `sensors`, `doctor` (schemaVersion 2), caminhos abreviados | [x] contrato · [~] real | `CliEndToEndTests`, `InventoryOutputContractTests`, `PathPrivacyTests` |
+| 1.8 | Script de testes reais somente leitura (opt-in) | [~] | `scripts/test-windows-readonly.ps1` — NOT_RUN |
+| 1.9 | Ressalvas KGC-016…021 da Rev 03 | [x] | `docs/reviews/Fase_01_Rev_01/RASTREABILIDADE.md` |
+| 1.10 | Capability probes registrados em `docs/API_MATRIX.md` | [~] | Matriz preenchida; coluna Probe NOT_RUN |
 
-**Critérios de aceite / gate:** prova de zero mutação (testes de arquitetura atualizados: somente APIs da lista de
-leitura; nenhum handle com direitos de escrita), unidades corretas, falhas (acesso negado, processo encerrado durante
-leitura, PID reutilizado) tratadas sem exceção não controlada, execução real **somente leitura** no Windows autorizada
-pelo proprietário com evidência.
+Pendente para fechar o gate: execução autorizada no Windows de referência (`build.ps1`, `test.ps1`,
+`test-windows-readonly.ps1`, `kgc doctor`, `kgc inventory --json`, `kgc sensors --json`) com evidência redigida.
 
 ## Fase 2 — Segurança (não autorizada)
 

@@ -1,12 +1,44 @@
 # Matriz de APIs
 
-**Fase 0: nenhuma API do Windows é chamada.** Esta matriz é o plano de uso; cada linha será preenchida com versão
-mínima do Windows, limitações observadas, licença (quando externa) e **resultado real de capability probe** na fase
-correspondente. "Probe" = `NOT_RUN` até execução real autorizada.
+**Fase 1: somente APIs de leitura do Windows**, declaradas em `src/KGC.Platform.Windows/NativeMethods.cs` e fixadas pela
+allowlist de `PlatformWindowsArchitectureTests` (ADR 0013). Nenhuma foi executada neste ambiente (contêiner Linux): a coluna
+"Probe" fica `NOT_RUN` até a execução real autorizada (`scripts/test-windows-readonly.ps1`, `kgc doctor` no Windows).
 
 Legenda de modo: **L** leitura · **M** mutação (exige journal, consentimento, compare-and-restore e autorização de teste real).
 
-## APIs .NET usadas na Fase 0
+## APIs Win32 em uso na Fase 1 (allowlist somente leitura)
+
+| DLL!entrada | Uso no KGC | Direito exigido | Modo | Referência oficial | Probe |
+|---|---|---|---|---|---|
+| `kernel32!CreateToolhelp32Snapshot`, `Process32FirstW`, `Process32NextW` | Enumeração (PID, pai, threads, nome — não confiável) | — | L | learn.microsoft.com/windows/win32/api/tlhelp32/nf-tlhelp32-createtoolhelp32snapshot | NOT_RUN |
+| `kernel32!OpenProcess` | Único ponto `OpenProcessForQuery`, handle não herdável | `PROCESS_QUERY_LIMITED_INFORMATION` (0x1000) | L | learn.microsoft.com/windows/win32/api/processthreadsapi/nf-processthreadsapi-openprocess ; learn.microsoft.com/windows/win32/procthread/process-security-and-access-rights | NOT_RUN |
+| `kernel32!CloseHandle` | Liberação do próprio handle (SafeHandle) | — | L | learn.microsoft.com/windows/win32/api/handleapi/nf-handleapi-closehandle | NOT_RUN |
+| `kernel32!GetProcessTimes` | Instante de criação (identidade) e CPU kernel/usuário | QUERY_LIMITED | L | learn.microsoft.com/windows/win32/api/processthreadsapi/nf-processthreadsapi-getprocesstimes | NOT_RUN |
+| `kernel32!QueryFullProcessImageNameW` | Caminho Win32 do executável (flags 0) | QUERY_LIMITED | L | learn.microsoft.com/windows/win32/api/winbase/nf-winbase-queryfullprocessimagenamew | NOT_RUN |
+| `kernel32!ProcessIdToSessionId` | Sessão (chamado com o handle aberto) | — | L | learn.microsoft.com/windows/win32/api/processthreadsapi/nf-processthreadsapi-processidtosessionid | NOT_RUN |
+| `kernel32!GetPriorityClass` | Classe de prioridade | QUERY_LIMITED | L | learn.microsoft.com/windows/win32/api/processthreadsapi/nf-processthreadsapi-getpriorityclass | NOT_RUN |
+| `kernel32!GetProcessInformation` (`ProcessPowerThrottling`) | Máscaras de EcoQoS | **a confirmar** (H-28) | L | learn.microsoft.com/windows/win32/api/processthreadsapi/nf-processthreadsapi-getprocessinformation | NOT_RUN |
+| `kernel32!K32GetProcessMemoryInfo` | Working set e bytes privados (`PROCESS_MEMORY_COUNTERS_EX`) | QUERY_LIMITED (Windows 8.1+) | L | learn.microsoft.com/windows/win32/api/psapi/nf-psapi-getprocessmemoryinfo | NOT_RUN |
+| `kernel32!GetSystemTimes` | CPU total (deltas) | — | L | learn.microsoft.com/windows/win32/api/processthreadsapi/nf-processthreadsapi-getsystemtimes | NOT_RUN |
+| `kernel32!GetActiveProcessorCount(ALL_PROCESSOR_GROUPS)` | Normalização da CPU por processo | — | L | learn.microsoft.com/windows/win32/api/winbase/nf-winbase-getactiveprocessorcount | NOT_RUN |
+| `kernel32!GlobalMemoryStatusEx` | RAM total/disponível, carga | — | L | learn.microsoft.com/windows/win32/api/sysinfoapi/nf-sysinfoapi-globalmemorystatusex | NOT_RUN |
+| `kernel32!K32GetPerformanceInfo` | Commit usado/limite (páginas × tamanho da página) | — | L | learn.microsoft.com/windows/win32/api/psapi/nf-psapi-getperformanceinfo | NOT_RUN |
+| `advapi32!OpenProcessToken` | Único ponto `OpenTokenForQuery` | `TOKEN_QUERY` (0x0008) | L | learn.microsoft.com/windows/win32/api/processthreadsapi/nf-processthreadsapi-openprocesstoken | NOT_RUN |
+| `advapi32!GetTokenInformation` (`TokenUser`, `TokenElevation`) | Dono (SID descartado) e elevação | TOKEN_QUERY | L | learn.microsoft.com/windows/win32/api/securitybaseapi/nf-securitybaseapi-gettokeninformation | NOT_RUN |
+| `advapi32!EqualSid`, `IsWellKnownSid`, `GetLengthSid` | Classe do dono sem armazenar SID | — | L | learn.microsoft.com/windows/win32/api/securitybaseapi/nf-securitybaseapi-iswellknownsid | NOT_RUN |
+| `user32!GetForegroundWindow`, `GetWindowThreadProcessId` | PID em primeiro plano (indicativo; não encerra sessão) | — | L | learn.microsoft.com/windows/win32/api/winuser/nf-winuser-getforegroundwindow | NOT_RUN |
+| `pdh!PdhOpenQueryW`, `PdhAddEnglishCounterW`, `PdhCollectQueryData`, `PdhGetFormattedCounterArrayW`, `PdhGetFormattedCounterValue`, `PdhCloseQuery` | Contadores por núcleo, disco físico, paginação, frequência | — | L | learn.microsoft.com/windows/win32/perfctrs/using-the-pdh-functions-to-consume-counter-data ; learn.microsoft.com/windows/win32/api/pdh/nf-pdh-pdhaddenglishcounterw | NOT_RUN |
+
+Contadores PDH (nomes em inglês): `\Processor(*)\% Processor Time`, `\PhysicalDisk(*)\Disk Read Bytes/sec`,
+`\PhysicalDisk(*)\Disk Write Bytes/sec`, `\PhysicalDisk(*)\Avg. Disk sec/Transfer`, `\PhysicalDisk(*)\Current Disk Queue Length`,
+`\PhysicalDisk(*)\% Idle Time`, `\Memory\Pages Input/sec`, `\Processor Information(_Total)\% Processor Performance`,
+`\Processor Information(_Total)\Processor Frequency`.
+
+Códigos esperados (a confirmar por probe): `ERROR_INVALID_PARAMETER` (87) ao abrir PID encerrado ⇒ "encerrado durante a
+leitura"; `ERROR_ACCESS_DENIED` (5) em processos protegidos/de outros usuários ⇒ "sem identidade" ou atributo nulo;
+`ERROR_PARTIAL_COPY` (299) possível em leituras de caminho. Nenhum desses casos lança exceção não controlada.
+
+## APIs .NET usadas pelo produto
 
 | API | Uso | Modo | Observação |
 |---|---|---|---|
@@ -14,23 +46,14 @@ Legenda de modo: **L** leitura · **M** mutação (exige journal, consentimento,
 | `System.Environment.ProcessorCount`, `Is64BitOperatingSystem` | `kgc doctor` | L | Pode refletir limite de contêiner/VM |
 | `System.GC.GetGCMemoryInfo().TotalAvailableMemoryBytes` | `kgc doctor` | L | Memória visível ao runtime, não necessariamente a RAM física |
 | `System.Diagnostics.Stopwatch` | Relógio monotônico (`SystemClock`) | L | |
+| `System.Environment.GetFolderPath`, `AppContext.BaseDirectory`, `Environment.ProcessId` | Fase 1: raízes para abreviar caminhos, diretório do KGC e PID próprio (classificação) | L | Raízes nunca são exibidas; só os marcadores (`%USERPROFILE%`...) |
 | `System.Text.Json` | Perfis, fixtures, saída JSON | L | Modo estrito (ADR 0003) |
 | `System.Diagnostics.Process` | **Somente** na ferramenta de dev `KGC.ReviewPackager` para executar `git` (somente leitura) | — | Proibido nos assemblies do produto (teste de arquitetura) |
 
-## APIs Win32 planejadas
+## APIs Win32 planejadas para fases seguintes
 
 | API | Fase | Modo | Finalidade | Referência oficial | Probe |
 |---|---|---|---|---|---|
-| `OpenProcess` (`PROCESS_QUERY_LIMITED_INFORMATION`) | 1 | L | Handle mínimo para leitura | learn.microsoft.com/windows/win32/api/processthreadsapi/nf-processthreadsapi-openprocess | NOT_RUN |
-| `GetProcessTimes` | 1 | L | Instante de criação (identidade) e tempo de CPU | learn.microsoft.com/windows/win32/api/processthreadsapi/nf-processthreadsapi-getprocesstimes | NOT_RUN |
-| `QueryFullProcessImageNameW` | 1 | L | Caminho do executável | learn.microsoft.com/windows/win32/api/winbase/nf-winbase-queryfullprocessimagenamew | NOT_RUN |
-| `ProcessIdToSessionId` | 1 | L | Sessão do processo | learn.microsoft.com/windows/win32/api/processthreadsapi/nf-processthreadsapi-processidtosessionid | NOT_RUN |
-| `OpenProcessToken` + `GetTokenInformation` (`TokenUser`, `TokenElevation`) | 1 | L | Classe de proprietário e elevação (SID não armazenado) | learn.microsoft.com/windows/win32/api/securitybaseapi/nf-securitybaseapi-gettokeninformation | NOT_RUN |
-| `GetSystemTimes` | 1 | L | CPU total | learn.microsoft.com/windows/win32/api/processthreadsapi/nf-processthreadsapi-getsystemtimes | NOT_RUN |
-| `GlobalMemoryStatusEx`, `GetPerformanceInfo` | 1 | L | RAM disponível, commit | learn.microsoft.com/windows/win32/api/sysinfoapi/nf-sysinfoapi-globalmemorystatusex | NOT_RUN |
-| PDH (`PdhOpenQuery`, contadores de processador/disco) | 1 | L | CPU por núcleo, disco | learn.microsoft.com/windows/win32/perfctrs/using-the-pdh-functions-to-consume-counter-data | NOT_RUN |
-| `GetPriorityClass` | 1 | L | Estado anterior de prioridade | learn.microsoft.com/windows/win32/api/processthreadsapi/nf-processthreadsapi-getpriorityclass | NOT_RUN |
-| `GetProcessInformation` (`ProcessPowerThrottling`) | 1 | L | Estado anterior de EcoQoS (máscaras) | learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getprocessinformation | NOT_RUN |
 | `SetPriorityClass` | 3 | M | AboveNormal (jogo) / BelowNormal (autorizado) | learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-setpriorityclass | NOT_RUN |
 | `SetProcessInformation` (`ProcessPowerThrottling`) | 3 | M | EcoQoS com leitura-modificação-escrita preservando bits | learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-setprocessinformation ; learn.microsoft.com/en-us/windows/win32/procthread/quality-of-service | NOT_RUN |
 | `PowerEnumerate`, `PowerGetActiveScheme`, `PowerReadFriendlyName` | 3 | L | Listar/ler planos (liberar memória com `LocalFree`) | learn.microsoft.com/en-us/windows/win32/power/managing-power-schemes | NOT_RUN |

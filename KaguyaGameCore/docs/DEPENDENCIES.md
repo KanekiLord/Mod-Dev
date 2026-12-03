@@ -4,7 +4,9 @@ Fonte única: `https://api.nuget.org/v3/index.json` com *package source mapping*
 `Directory.Packages.props`; resolução travada em `packages.lock.json` por projeto (versionados); scripts restauram com
 `--locked-mode`. Critério de versão: estável, publicada há pelo menos duas semanas, licença verificada nos metadados
 do nuget.org na data da escolha (2026-11-29). Nenhuma verificação de vulnerabilidade automatizada foi executada
-(`dotnet list package --vulnerable` exige consulta à rede e será incluída no gate da Fase 1 — H-08).
+(`dotnet list package --vulnerable --include-transitive` executado na Fase 1 por `scripts/collect-diagnostics.*`; resultado em
+`evidence/vulnerable-packages.txt` — H-08). A Fase 1 não acrescentou dependências NuGet: `KGC.Platform.Windows` usa apenas
+o runtime (`LibraryImport` é gerado pelo SDK).
 
 ## SDK e runtime (ambiente de desenvolvimento)
 

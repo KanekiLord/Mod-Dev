@@ -132,16 +132,16 @@
       "kgc": {
         "type": "Project",
         "dependencies": {
-          "KGC.Application": "[0.0.3, )",
-          "KGC.Infrastructure": "[0.0.3, )",
-          "KGC.Platform.Windows": "[0.0.3, )",
+          "KGC.Application": "[0.1.0, )",
+          "KGC.Infrastructure": "[0.1.0, )",
+          "KGC.Platform.Windows": "[0.1.0, )",
           "System.CommandLine": "[2.0.15, )"
         }
       },
       "kgc.application": {
         "type": "Project",
         "dependencies": {
-          "KGC.Domain": "[0.0.3, )"
+          "KGC.Domain": "[0.1.0, )"
         }
       },
       "kgc.domain": {
@@ -150,13 +150,13 @@
       "kgc.infrastructure": {
         "type": "Project",
         "dependencies": {
-          "KGC.Application": "[0.0.3, )"
+          "KGC.Application": "[0.1.0, )"
         }
       },
       "kgc.platform.windows": {
         "type": "Project",
         "dependencies": {
-          "KGC.Application": "[0.0.3, )"
+          "KGC.Application": "[0.1.0, )"
         }
       },
       "System.CommandLine": {

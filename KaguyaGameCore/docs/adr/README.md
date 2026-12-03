@@ -1,7 +1,7 @@
 # Registros de decisão de arquitetura (ADR)
 
 Formato: Contexto → Decisão → Alternativas → Consequências. Status: Proposto (aguarda auditoria) · Aceito · Substituído.
-Toda ADR da Fase 0 está **Proposta** até parecer da Kaguya e aprovação do proprietário.
+Toda ADR está **Proposta** até parecer da Kaguya e aprovação do proprietário.
 
 | ADR | Título | Status |
 |---|---|---|
@@ -17,3 +17,5 @@ Toda ADR da Fase 0 está **Proposta** até parecer da Kaguya e aprovação do pr
 | 0010 | CLI com System.CommandLine | Proposto |
 | 0011 | Máquina de estados da sessão | Proposto |
 | 0012 | Somente ações reversíveis; fechamento como sugestão | Proposto |
+| 0013 | Plataforma Windows somente leitura (Fase 1) | Proposto |
+| 0014 | Classificação verificada de processos (Fase 1) | Proposto |
