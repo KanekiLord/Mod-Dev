@@ -57,7 +57,8 @@ public sealed class SimulatedCrashException : Exception
 /// <summary>
 /// Regras de publicação (KGC-010):
 /// <list type="bullet">
-/// <item>Uma geração por destino: mutex nomeado derivado do caminho canônico do destino; execução concorrente é recusada.</item>
+/// <item>Uma geração por destino: mutex nomeado (mesma sessão, mesma grafia) E trava exclusiva de arquivo no destino
+/// (qualquer grafia, outras sessões); execução concorrente é recusada (KGC-010, KGC-021).</item>
 /// <item>Parciais com identificador da execução (<c>.zip.&lt;id&gt;.partial</c>); a limpeza remove só o que esta execução criou.</item>
 /// <item>Marcador <c>.zip.publishing</c> criado antes das renomeações e removido depois do sidecar. A renomeação do ZIP é o
 /// ponto sem retorno: falha depois dela deixa o marcador e o estado <see cref="PublicationState.Incomplete"/>.</item>
@@ -132,14 +133,35 @@ public static class Publication
             // geração anterior morreu segurando o destino: a posse passa a esta; o estado é verificado por Inspect
         }
 
-        return new DestinationLock(mutex);
+        // KGC-021: o mutex nomeado é local à sessão do Windows (namespace Local\) e derivado do caminho LEXICAL. A trava
+        // de arquivo no próprio diretório de destino vale para o objeto de arquivo — portanto para qualquer grafia do
+        // caminho e para outras sessões e usuários com acesso ao diretório. Nunca é apagada (apagar arquivo travado gera
+        // corrida); é um arquivo vazio de coordenação, não um artefato de revisão.
+        FileStream? lockFile = null;
+        try
+        {
+            lockFile = new FileStream(Path.Combine(canonical, LockFileName), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        }
+        catch (IOException)
+        {
+            lockFile?.Dispose();
+            mutex.ReleaseMutex();
+            mutex.Dispose();
+            return null;
+        }
+
+        return new DestinationLock(mutex, lockFile);
     }
 
+    /// <summary>Arquivo de coordenação do destino (trava exclusiva enquanto uma geração roda).</summary>
+    public const string LockFileName = ".kgc-review.lock";
+
     /// <summary>Posse do destino; deve ser liberada na mesma thread que a obteve.</summary>
-    public sealed class DestinationLock(Mutex mutex) : IDisposable
+    public sealed class DestinationLock(Mutex mutex, FileStream lockFile) : IDisposable
     {
         public void Dispose()
         {
+            lockFile.Dispose();
             mutex.ReleaseMutex();
             mutex.Dispose();
         }

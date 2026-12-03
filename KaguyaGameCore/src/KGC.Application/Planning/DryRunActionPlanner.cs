@@ -40,7 +40,7 @@ public sealed class DryRunActionPlanner : IActionPlanner
 
         var profile = request.Profile;
         var snapshot = request.Snapshot;
-        var detection = _detector.Detect(profile, snapshot);
+        var detection = Validate(_detector.Detect(profile, snapshot), profile, snapshot, out var game);
         var context = new SafetyContext
         {
             Profile = profile,
@@ -62,16 +62,13 @@ public sealed class DryRunActionPlanner : IActionPlanner
         }
 
         var actions = new List<PlannedAction>();
-        var game = detection.Game is null
-            ? null
-            : snapshot.Processes.FirstOrDefault(p => detection.Game.IsSameInstanceAs(p.Identity));
 
         if (game is not null && profile.GamePriority == PriorityClass.AboveNormal)
         {
             actions.Add(PlanPriority(game, PriorityClass.AboveNormal, "Elevar levemente a prioridade do jogo confirmado (perfil).", context));
         }
 
-        // Uma única fonte: a mesma confirmação vai para a política (contexto) e para o plano/CLI (KGC-014).
+        // Uma única fonte: a mesma confirmação VALIDADA vai para a política (contexto) e para o plano/CLI (KGC-014, KGC-019).
         var sessionConfirmed = detection.Confirmation is not null && game is not null;
         if (!sessionConfirmed)
         {
@@ -118,6 +115,56 @@ public sealed class DryRunActionPlanner : IActionPlanner
             detection,
             actions,
             notes);
+    }
+
+    /// <summary>
+    /// KGC-019: o retorno de QUALQUER detector é revalidado contra o instantâneo antes de virar sessão confirmada.
+    /// Exige: status Confirmed com confirmação presente; confirmação coerente com perfil e sessão; exatamente um processo
+    /// do instantâneo com identidade estrita igual; e esse processo, reavaliado pela fábrica do domínio, autorizável.
+    /// Qualquer divergência resulta em <see cref="GameDetectionStatus.Inconsistent"/> e nenhuma sessão.
+    /// </summary>
+    private static GameDetectionResult Validate(GameDetectionResult raw, GameProfile profile, InventorySnapshot snapshot, out ProcessSnapshot? game)
+    {
+        game = null;
+        var claimsConfirmation = raw.Status == GameDetectionStatus.Confirmed || raw.Confirmation is not null;
+        if (!claimsConfirmation)
+        {
+            return raw;
+        }
+
+        string? problem = null;
+        var confirmation = raw.Confirmation;
+        if (raw.Status != GameDetectionStatus.Confirmed || confirmation is null)
+        {
+            problem = "status e confirmação divergentes";
+        }
+        else if (!confirmation.IsConsistentWith(profile, snapshot.CurrentSessionId))
+        {
+            problem = "confirmação incoerente com o perfil ou a sessão";
+        }
+        else
+        {
+            var matches = snapshot.Processes.Where(p => confirmation.Game.VerifyForAuthorization(p.Identity) == IdentityVerification.Verified).ToList();
+            if (matches.Count != 1)
+            {
+                problem = matches.Count == 0 ? "jogo confirmado ausente do instantâneo" : "jogo confirmado ambíguo no instantâneo";
+            }
+            else if (SessionConfirmation.TryCreate(profile, matches[0], snapshot.CurrentSessionId, out var reason) is null)
+            {
+                problem = $"processo do instantâneo não é autorizável ({reason})";
+            }
+            else
+            {
+                game = matches[0];
+                return raw;
+            }
+        }
+
+        return new GameDetectionResult(
+            GameDetectionStatus.Inconsistent,
+            null,
+            raw.Candidates,
+            $"Retorno do detector descartado: {problem}. Nenhuma sessão confirmada.");
     }
 
     private PlannedAction PlanPriority(ProcessSnapshot target, PriorityClass desired, string justification, SafetyContext context)

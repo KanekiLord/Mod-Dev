@@ -121,10 +121,17 @@ public static class SourceSelector
 
     private static bool Walk(string root, DirectoryInfo dir, List<SelectedFile> files, List<Exclusion> exclusions, List<string> errors, long maxFileBytes, EnumerationBudget budget)
     {
-        IEnumerable<FileSystemInfo> entries;
+        List<FileSystemInfo> entries;
         try
         {
-            entries = dir.EnumerateFileSystemInfos().OrderBy(e => e.Name, StringComparer.Ordinal).ToList();
+            var (taken, exceeded) = BoundedEnumeration.Take(dir, budget.Remaining);
+            if (exceeded)
+            {
+                budget.Exhaust(errors);
+                return false;
+            }
+
+            entries = taken;
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
@@ -277,6 +284,17 @@ public static class SourceSelector
     private sealed class EnumerationBudget(int max)
     {
         private int _count;
+
+        public int Remaining => Math.Max(0, max - _count);
+
+        public void Exhaust(List<string> errors)
+        {
+            if (_count <= max)
+            {
+                _count = max + 1;
+                errors.Add($"enumeração interrompida: mais de {max} itens sob a allowlist (limite de enumeração)");
+            }
+        }
 
         public bool Take(List<string> errors)
         {

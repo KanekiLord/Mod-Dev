@@ -109,7 +109,11 @@ public static class TestReportValidator
         return (pairs, errors);
     }
 
-    /// <summary>Resumo agregado: só existe depois de todos os documentos validados; erros impedem a agregação.</summary>
+    /// <summary>
+/// Resumo agregado: só existe depois de todos os documentos validados; erros impedem a agregação. Status possíveis:
+/// INVALID (algum documento inválido), NOT_RUN (nenhum par), FAIL (alguma falha), INCONCLUSIVE (algum par sem nenhum caso
+/// executado) e PASS.
+/// </summary>
     public static TestSummary Summarize(IReadOnlyList<ReportPair> pairs, IReadOnlyList<string> validationErrors)
     {
         ArgumentNullException.ThrowIfNull(pairs);
@@ -121,7 +125,13 @@ public static class TestReportValidator
 
         var total = pairs.Sum(p => p.Total);
         var failed = pairs.Sum(p => p.Failed);
-        var status = pairs.Count == 0 ? "NOT_RUN" : failed > 0 || total == 0 ? "FAIL" : "PASS";
+
+        // KGC-018: PASS exige que TODO par tenha executado ao menos um caso (aprovado ou reprovado). Um par em que todos os
+        // casos foram ignorados/pendentes — ou vazio — torna o resultado INCONCLUSIVE, nunca PASS.
+        var status = pairs.Count == 0 ? "NOT_RUN"
+            : failed > 0 ? "FAIL"
+            : pairs.Any(p => p.Passed + p.Failed == 0) ? "INCONCLUSIVE"
+            : "PASS";
         return new TestSummary(status, total, pairs.Sum(p => p.Passed), failed, pairs.Sum(p => p.Skipped), pairs.Sum(p => p.Pending + p.Other), [.. pairs.Select(p => p.CtrfPath)]);
     }
 
@@ -135,18 +145,20 @@ public static class TestReportValidator
         try
         {
             using var doc = JsonDocument.Parse(content, new JsonDocumentOptions { MaxDepth = 64 });
-            if (!doc.RootElement.TryGetProperty("results", out var results) || results.ValueKind != JsonValueKind.Object)
+
+            // KGC-018: toda navegação verifica o tipo antes (TryGetProperty em não-objeto lançaria exceção).
+            if (!TryObject(doc.RootElement, "results", out var results))
             {
-                return Fail("campo 'results' ausente", out error);
+                return Fail("raiz não é objeto ou 'results' ausente/não é objeto", out error);
             }
 
-            if (!results.TryGetProperty("tool", out var tool) || !tool.TryGetProperty("name", out var toolName) ||
+            if (!TryObject(results, "tool", out var tool) || !tool.TryGetProperty("name", out var toolName) ||
                 toolName.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(toolName.GetString()))
             {
-                return Fail("campo 'results.tool.name' ausente", out error);
+                return Fail("campo 'results.tool.name' ausente ou de tipo inválido", out error);
             }
 
-            if (!results.TryGetProperty("summary", out var summary) || summary.ValueKind != JsonValueKind.Object)
+            if (!TryObject(results, "summary", out var summary))
             {
                 return Fail("campo 'results.summary' ausente", out error);
             }
@@ -195,13 +207,19 @@ public static class TestReportValidator
             }
 
             var suites = new HashSet<string>(StringComparer.Ordinal);
-            if (results.TryGetProperty("extra", out var extra) && extra.TryGetProperty("suites", out var suiteArray) && suiteArray.ValueKind == JsonValueKind.Array)
+            if (TryObject(results, "extra", out var extra) && extra.TryGetProperty("suites", out var suiteArray) && suiteArray.ValueKind == JsonValueKind.Array)
             {
                 foreach (var suite in suiteArray.EnumerateArray())
                 {
-                    if (suite.TryGetProperty("filePath", out var filePath) && filePath.ValueKind == JsonValueKind.String)
+                    if (suite.ValueKind != JsonValueKind.Object || !suite.TryGetProperty("filePath", out var filePath) ||
+                        filePath.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(filePath.GetString()))
                     {
-                        suites.Add(filePath.GetString()!);
+                        return Fail("entrada de 'results.extra.suites' sem 'filePath' textual", out error);
+                    }
+
+                    if (!suites.Add(filePath.GetString()!))
+                    {
+                        return Fail("suíte duplicada em 'results.extra.suites'", out error);
                     }
                 }
             }
@@ -219,6 +237,17 @@ public static class TestReportValidator
         {
             return Fail("JSON ilegível", out error);
         }
+        catch (Exception ex) when (ex is InvalidOperationException or FormatException or ArgumentException)
+        {
+            // defesa em profundidade: forma inesperada vira erro explícito, nunca exceção não tratada
+            return Fail($"forma de CTRF não suportada ({ex.GetType().Name})", out error);
+        }
+    }
+
+    private static bool TryObject(JsonElement parent, string name, out JsonElement value)
+    {
+        value = default;
+        return parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty(name, out value) && value.ValueKind == JsonValueKind.Object;
     }
 
     private static bool TryReadJunit(string content, out Junit junit, out string error)
@@ -272,7 +301,10 @@ public static class TestReportValidator
                 failures += sFailures;
                 errors += sErrors;
                 skipped += sSkipped;
-                names.Add(suite.GetAttribute("name"));
+                if (!names.Add(suite.GetAttribute("name")))
+                {
+                    return Fail("'testsuite' duplicado", out error);
+                }
             }
 
             if (tests != rootTests || failures != rootFailures || errors != rootErrors)
@@ -287,6 +319,10 @@ public static class TestReportValidator
         catch (XmlException)
         {
             return Fail("XML ilegível", out error);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or FormatException or ArgumentException)
+        {
+            return Fail($"forma de JUnit não suportada ({ex.GetType().Name})", out error);
         }
     }
 

@@ -93,6 +93,70 @@ public sealed class DryRunActionPlannerTests
         Assert.Equal("perfil-teste", plan.Detection.Confirmation.ProfileId);
     }
 
+    /// <summary>Detector alternativo que devolve um resultado fixo (KGC-019).</summary>
+    private sealed class FixedDetector(GameDetectionResult result) : IGameDetector
+    {
+        public GameDetectionResult Detect(GameProfile profile, InventorySnapshot snapshot) => result;
+    }
+
+    public static TheoryData<string> RetornosIncoerentes() =>
+    [
+        "confirmado-sem-confirmacao", "parado-com-confirmacao", "jogo-ausente-do-instantaneo", "instantaneo-nao-autorizavel", "outro-perfil",
+    ];
+
+    [Theory]
+    [MemberData(nameof(RetornosIncoerentes))]
+    public void RetornoIncoerenteDeDetectorAlternativo_NaoEhPromovido(string caso)
+    {
+        var profile = TestData.Profile();
+        var game = TestData.Game();
+        var processes = new List<ProcessSnapshot> { game, TestData.Browser() };
+        var confirmation = TestData.Confirm(profile, game.Identity);
+        GameDetectionResult result;
+        switch (caso)
+        {
+            case "confirmado-sem-confirmacao":
+                result = new(GameDetectionStatus.Confirmed, null, [game.Identity], "x");
+                break;
+            case "parado-com-confirmacao":
+                result = new(GameDetectionStatus.NotRunning, confirmation, [], "x");
+                break;
+            case "jogo-ausente-do-instantaneo":
+                processes.RemoveAt(0);
+                result = new(GameDetectionStatus.Confirmed, confirmation, [game.Identity], "x");
+                break;
+            case "instantaneo-nao-autorizavel":
+                processes[0] = game with { VerifiedCategory = ProcessCategory.Unverified };
+                result = new(GameDetectionStatus.Confirmed, confirmation, [game.Identity], "x");
+                break;
+            default:
+                result = new(GameDetectionStatus.Confirmed, TestData.Confirm(profile with { Id = "outro" }, game.Identity), [game.Identity], "x");
+                break;
+        }
+
+        var planner = new DryRunActionPlanner(new FixedDetector(result), new DefaultSafetyPolicy(), new FakeClock());
+        var plan = planner.Plan(new PlanningRequest(profile, new InventorySnapshot(new DateTimeOffset(TestData.T0), "teste", true, TestData.UserSession, processes), [], []));
+
+        Assert.Equal(GameDetectionStatus.Inconsistent, plan.Detection.Status);
+        Assert.Null(plan.Detection.Confirmation);
+        Assert.False(plan.SessionConfirmed);
+        Assert.DoesNotContain(plan.Actions, a => a.Disposition == PlanDisposition.EligibleAfterConsent);
+    }
+
+    [Fact]
+    public void RetornoCoerenteDeDetectorAlternativo_EhAceito()
+    {
+        var profile = TestData.Profile();
+        var game = TestData.Game();
+        var result = new GameDetectionResult(GameDetectionStatus.Confirmed, TestData.Confirm(profile, game.Identity), [game.Identity], "ok");
+        var planner = new DryRunActionPlanner(new FixedDetector(result), new DefaultSafetyPolicy(), new FakeClock());
+
+        var plan = planner.Plan(new PlanningRequest(profile, new InventorySnapshot(new DateTimeOffset(TestData.T0), "teste", true, TestData.UserSession, [game, TestData.Browser()]), [], []));
+
+        Assert.True(plan.SessionConfirmed);
+        Assert.Contains(plan.Actions, a => a.Disposition == PlanDisposition.EligibleAfterConsent);
+    }
+
     [Fact]
     public void SessaoConfirmada_MantemRotaDasRegrasPermitidas()
     {

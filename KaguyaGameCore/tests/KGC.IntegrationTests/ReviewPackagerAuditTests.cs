@@ -110,7 +110,9 @@ public sealed class ReviewPackagerAuditTests : IDisposable
     }
 
     private void AssertNoArtifacts() =>
-        Assert.True(!Directory.Exists(Output) || Directory.GetFiles(Output).Length == 0, "nenhum artefato (nem parcial) pode restar");
+        Assert.True(
+            !Directory.Exists(Output) || Directory.GetFiles(Output).All(f => Path.GetFileName(f) == Publication.LockFileName),
+            "nenhum artefato (nem parcial) pode restar; só a trava de coordenação do destino");
 
     // ---------------- KGC-001 ----------------
 

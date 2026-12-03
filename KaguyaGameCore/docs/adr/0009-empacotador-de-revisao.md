@@ -1,6 +1,6 @@
 # ADR 0009 — Empacotador de revisão em C# e scripts finos
 
-**Status:** Proposto (revisado nas Revs 02 e 03 — KGC-001, 002, 007, 009, 010, 011, 013) · **Data:** 2026-11-29, revisado 2026-11-30
+**Status:** Proposto (revisado nas Revs 02 e 03 e na Fase 1 — KGC-001, 002, 007, 009, 010, 011, 013, 016, 017, 018, 021) · **Data:** 2026-11-29, revisado 2026-11-30
 
 ## Contexto
 §13 exige ZIP com raiz única, fontes completos, manifesto SHA-256, árvore, evidências sanitizadas, diff, exclusão de
@@ -63,6 +63,26 @@ links/reparse points e dados sensíveis, verificação antes da entrega e SHA-25
   agregado); enumeração de fontes, árvore do commit e evidências limitada (`MaxEnumeratedEntries`). Diff acima do limite ⇒
   `changes/DIFF_EXCLUDED.md` com diagnóstico, demais arquivos do protocolo preservados; árvore do commit acima do limite ⇒
   erro explícito e nenhum artefato.
+
+## Ressalvas do parecer da Rev 03 (tratadas na Fase 1)
+- **KGC-016 — evidências mutáveis:** evidências não estão no git e, portanto, não têm a garantia de snapshot imutável das
+  fontes. Garantia atual, declarada com precisão: cada evidência é lida **uma única vez**; no Windows a leitura usa
+  `FileShare.Read`, que **nega escritores** durante a leitura (e falha se houver escritor aberto); no Linux o compartilhamento
+  é apenas consultivo. Tipo, tamanho e data são conferidos antes e depois. Todo o conteúdo publicado deriva dessa leitura,
+  e o manifesto registra `evidenceSources[]` com tamanho e SHA-256 dos **bytes brutos lidos**, para o proprietário conferir
+  contra o arquivo local. Limite residual: uma troca entre execuções de teste e o empacotamento que preserve tamanho e data
+  não é detectável — por isso o empacotamento roda logo após a geração das evidências, pelo mesmo script.
+- **KGC-017 — enumeração:** `BoundedEnumeration.Take` lê o diretório item a item e para no primeiro item além do limite,
+  antes de qualquer ordenação ou lista completa; só o que coube é ordenado.
+- **KGC-018 — relatórios:** par com todos os casos ignorados (ou vazio) torna o resumo `INCONCLUSIVE`, nunca `PASS`.
+  Toda navegação no CTRF verifica o tipo antes (raiz, `results`, `tool`, `summary`, `extra`, suítes); forma inesperada vira
+  erro explícito (`INVALID`), nunca exceção; suítes duplicadas são inválidas em CTRF e JUnit.
+- **KGC-021 — alcance da exclusão:** o mutex nomeado é local à sessão do Windows (namespace `Local\`) e derivado da grafia
+  lexical do caminho. Para cobrir outras sessões e outras grafias (junction, `subst`, nomes curtos, UNC), a geração também
+  mantém uma trava exclusiva (`FileShare.None`) no arquivo `.kgc-review.lock` do destino, que vale para o objeto de arquivo.
+  Escopo declarado: exclusão entre gerações que acessam o mesmo diretório por qualquer caminho local; não cobre réplicas
+  sincronizadas (por exemplo, pastas de nuvem em dois computadores). No Linux, a trava de arquivo do .NET é consultiva
+  (`flock`) e vale entre processos que a respeitam. O arquivo de trava nunca é apagado e não é artefato de revisão.
 
 ## Alternativas
 `Compress-Archive` em PowerShell: sem verificação, sem controle de reparse points, não testável aqui.

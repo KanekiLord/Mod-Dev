@@ -92,7 +92,10 @@ public abstract class PackagerTestBase : IDisposable
 
     protected static string Entry(Dictionary<string, byte[]> zip, string relative) => Encoding.UTF8.GetString(zip[$"{PackageName}/{relative}"]);
 
-    protected string[] OutputFiles() => Directory.Exists(Output) ? [.. Directory.GetFiles(Output).Select(Path.GetFileName).OfType<string>().Order(StringComparer.Ordinal)] : [];
+    /// <summary>Arquivos do destino, exceto a trava de coordenação (não é artefato de revisão; KGC-021).</summary>
+    protected string[] OutputFiles() => Directory.Exists(Output)
+        ? [.. Directory.GetFiles(Output).Select(Path.GetFileName).OfType<string>().Where(n => n != Publication.LockFileName).Order(StringComparer.Ordinal)]
+        : [];
 
     protected void AssertNoArtifacts() => Assert.Empty(OutputFiles());
 

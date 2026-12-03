@@ -14,6 +14,12 @@ public enum GameDetectionStatus
 
     /// <summary>Um único candidato por caminho, mas sua identidade não é autorizável na sessão (KGC-014).</summary>
     CandidateNotAuthorizable,
+
+    /// <summary>
+    /// O retorno do detector é incoerente com o instantâneo ou consigo mesmo (KGC-019); nenhuma sessão é confirmada.
+    /// Atribuído pelo planejador, nunca aceito como confirmação.
+    /// </summary>
+    Inconsistent,
 }
 
 /// <param name="Status">Situação da detecção.</param>

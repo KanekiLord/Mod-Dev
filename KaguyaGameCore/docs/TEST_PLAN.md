@@ -60,6 +60,8 @@ autorizada, processo descartável próprio). Cada um verifica a decisão **e** o
 | Situação do alvo (§4.1) | TGT-DEAD, TGT-REUSED, TGT-INACCESSIBLE, TGT-UNDETERMINED | Morto ⇒ `TargetGone`; PID reutilizado ⇒ `TargetGone` sem tocar o novo; inacessível e indeterminado ⇒ pendência mantida, recurso bloqueado, nova tentativa |
 | Estado do alvo (§4.2) | REC-R1 … R3, R5 … R13, R17, REC-CAP | Como na Rev 02, sem os casos absorvidos por JA-*/TGT-*; capacidade insuficiente no avanço e na restauração |
 | Read-back (§4.3) | REC-RB | Escrita de terceiro entre leitura e escrita é sobrescrita (comportamento documentado, não detectado); read-back divergente ⇒ R10 |
+| Retomada do `NotApplied` (§3.1, KGC-020) | JA-A7-P1, JA-A7-P2, JA-A7-P3 | Queda após cada um dos três passos; reconciliação reentrante sem reconciliar o `Prepared` como R1/R2 |
+| Falha da thread no .NET (§6.3, KGC-020) | THR-FAILFAST, THR-NORELEASE | Falha no topo da escritora encerra o processo e o mutex aparece abandonado; nenhum caminho de erro libera o mutex |
 | Posse por thread (§6.2) | THR-LOSS, THR-ACTIVE, THR-HANDOFF, THR-STUCK, THR-TOKEN | Thread escritora morre com processo vivo (abandono, `RecoveryRequired`, fila descartada); worker ativo bloqueia o Recovery; handoff limpo (`WAIT_OBJECT_0`, último registro `Handoff`); escritor travado (heartbeat expirado, sem escrita do Recovery); escrita fora da thread dona ou com epoch antigo rejeitada |
 | Concorrência (§6.1) | CON-1 … CON-6 | Como na Rev 02 (duas sessões + Recovery, abandono, travamento, última referência, perfis conflitantes, recurso global desativado) |
 

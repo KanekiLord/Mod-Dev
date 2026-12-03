@@ -26,7 +26,7 @@ public sealed record PackageResult(
 /// </summary>
 public static partial class ReviewPackageBuilder
 {
-    private const string ToolName = "KGC.ReviewPackager 3";
+    private const string ToolName = "KGC.ReviewPackager 4";
     private const string OmittedName = "<nome omitido: contém padrão sensível>";
 
     private static readonly HashSet<string> TextEvidence = new(StringComparer.OrdinalIgnoreCase) { ".log", ".txt", ".csv", ".md" };
@@ -232,6 +232,7 @@ public static partial class ReviewPackageBuilder
             [.. context.Entries.Select(e => new ManifestFile(e.Key, e.Value.LongLength, Sha256Hex(e.Value)))],
             TestReportValidator.Summarize(pairs, reportErrors),
             new TestReportsSection(["ctrf", "junit"], options.PlannedAbsentReportFormats, pairs),
+            context.EvidenceSources,
             ExcludedCategories,
             context.Exclusions,
             ToolName);
@@ -438,7 +439,16 @@ public static partial class ReviewPackageBuilder
             List<FileSystemInfo> entries;
             try
             {
-                entries = [.. directory.EnumerateFileSystemInfos().OrderBy(e => e.Name, StringComparer.Ordinal)];
+                // Limite aplicado durante a enumeração, antes de materializar/ordenar o diretório (KGC-017).
+                var (taken, exceeded) = BoundedEnumeration.Take(directory, Math.Max(0, context.Options.MaxEnumeratedEntries - counter));
+                if (exceeded)
+                {
+                    counter = context.Options.MaxEnumeratedEntries + 1;
+                    context.Errors.Add($"enumeração de evidências interrompida: mais de {context.Options.MaxEnumeratedEntries} itens");
+                    return;
+                }
+
+                entries = taken;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -498,6 +508,9 @@ public static partial class ReviewPackageBuilder
             return;
         }
 
+        // KGC-016: o conteúdo publicado deriva de UMA leitura (deny-write no Windows); o hash dos bytes brutos lidos fica
+        // no manifesto para o proprietário conferir contra a evidência local.
+        context.EvidenceSources.Add(new EvidenceSource(relative, raw.LongLength, Sha256Hex(raw)));
         var text = DecodeUtf8(raw);
         string sanitized;
         string? error = null;
@@ -659,6 +672,8 @@ public static partial class ReviewPackageBuilder
         public List<Exclusion> Exclusions { get; } = [];
 
         public List<(string Path, string Content)> Reports { get; } = [];
+
+        public List<EvidenceSource> EvidenceSources { get; } = [];
 
         /// <summary>Bytes ainda disponíveis no orçamento agregado.</summary>
         public long Remaining() => Math.Max(0, options.MaxTotalBytes - _bytes);

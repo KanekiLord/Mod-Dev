@@ -1,6 +1,6 @@
 # ADR 0005 — Journal transacional, reconciliação e coordenação de escrita
 
-**Status:** Proposto (Rev 03; design — implementação e testes simulados na Fase 2, Recovery real na Fase 3) · **Data:** 2026-12-03
+**Status:** Proposto (Rev 03 + ressalvas KGC-020 na Fase 1; design — implementação e testes simulados na Fase 2, Recovery real na Fase 3) · **Data:** 2026-12-03
 **Achados tratados:** KGC-004 e KGC-005 (Rev 02); KGC-012 e KGC-015 (Rev 03)
 **Referência:** Plano Mestre v1.1 §4.2–4.3
 
@@ -18,7 +18,7 @@ indeterminada; corrigir a garantia atribuída ao read-back; documentar limites d
 - Local: `%LOCALAPPDATA%\KaguyaGameCore\journal\`, ACL só do usuário (e SYSTEM). Nunca a pasta do projeto.
 - `session-<id>.journal`: JSON Lines append-only. Linha 0 = cabeçalho (`SessionStart`, schemaVersion, sessionId, epoch).
   Cada linha N ≥ 1 = `JournalRecord` + `epoch` + `prevHash` + `hash` (SHA-256 da linha anterior + conteúdo canônico).
-- `session-<id>.anchor`: `{schemaVersion, sessionId, seq, hash, epoch}`, sempre substituído por arquivo temporário +
+- `session-<id>.anchor`: `{schemaVersion, sessionId, seq, hash, epoch, unappliedPrepared}`, sempre substituído por arquivo temporário +
   `FlushFileBuffers` + `MoveFileEx(MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)`.
 
 **Ordem de publicação** (só a thread escritora, §6.2): (1) acrescentar a linha N e `FlushFileBuffers` do journal;
@@ -31,9 +31,12 @@ indeterminada; corrigir a garantia atribuída ao read-back; documentar limites d
 - **I2** — `âncora.hash` é o hash da linha `âncora.seq`.
 - **I3** — uma mutação referente ao `Prepared` da linha P só é executada depois de `âncora.seq ≥ P`. "Intenção durável" =
   linha publicada **e** ancorada. Logo, um `Prepared` não ancorado nunca teve mutação.
-- **I4** — todo resultado (`Applied`, `Skipped`, `Failed`, `Uncertain`, `Restored`, `Conflict`) referencia um `Prepared`
-  anterior da mesma sessão e do mesmo `epoch` ou de epoch anterior já reconciliado.
+- **I4** — todo resultado (`Applied`, `Skipped`, `Failed`, `Uncertain`, `Restored`, `Conflict`, `NotApplied`) referencia
+  um `Prepared` anterior da mesma sessão e do mesmo `epoch` ou de epoch anterior já reconciliado; `NotApplied` pode
+  referenciar o `Prepared` marcado em `âncora.unappliedPrepared` (§3.1).
 - **I5** — `epoch` não decresce ao longo do journal (§6.2).
+- **I6** (KGC-020) — um `Prepared` cuja sequência está em `âncora.unappliedPrepared` **nunca** é executado e precisa ser
+  seguido de um registro `NotApplied` (epoch da recuperação) antes de qualquer outro registro.
 
 **Limites de armazenamento:** journal ≤ 4 MiB e ≤ 10 000 registros por sessão; ao atingir 80%, `Degraded` (sem novas
 mutações) e restauração. Espaço livre mínimo de 64 MiB para iniciar mutações. **Capacidade insuficiente:** `reserve.bin`
@@ -57,10 +60,24 @@ inválida em qualquer outra posição ⇒ `Failed` (corrupção no meio).
 | A4 | `âncora.seq > J` | Âncora à frente: perda de sufixo, ou linha ancorada que ficou parcial | `Failed` |
 | A5 | `âncora.seq = J` e hash confere | Coerente | Reconciliar as ações (§4) |
 | A6 | `âncora.seq = J` e hash não confere | Journal divergente (substituído/bifurcado) | `Failed` |
-| A7 | `âncora.seq = J − 1`, hash confere com a linha J−1 | Queda entre o flush da linha J e a atualização da âncora | Linha J é aceita: se for `Prepared`, por I3 **não houve mutação** ⇒ registrar `NotApplied`; se for resultado de um `Prepared` ancorado ⇒ aceitar. Reancorar em J e reconciliar (§4) |
+| A7 | `âncora.seq = J − 1`, hash confere com a linha J−1 | Queda entre o flush da linha J e a atualização da âncora | Linha J é aceita. Se for resultado de um `Prepared` ancorado ⇒ reancorar em J e reconciliar (§4). Se for `Prepared` ⇒ por I3 **não houve mutação** ⇒ publicar `NotApplied` na ordem de §3.1 |
 | A8 | `âncora.seq = J − 1` e hash não confere | Divergente | `Failed` |
 | A9 | `âncora.seq < J − 1` | Viola I1 | `Failed` |
 | A10 | Resultado sem `Prepared` correspondente, ou `epoch` decrescente | Viola I4/I5 | `Failed` |
+
+### 3.1. Ordem de publicação do `NotApplied` na retomada (KGC-020)
+
+Executada pela nova thread escritora (epoch E+1), sem nenhuma mutação, em três passos; cada ponto de queda leva a um
+estado reconhecido e reentrante:
+
+| Passo | Escrita | Queda logo depois ⇒ próxima reconciliação |
+|---|---|---|
+| 1 | Âncora := `(J, hash_J, E+1, unappliedPrepared = J)` com write-through. Registra de forma durável a DECISÃO "J não aplicado" ao mesmo tempo em que ancora J | A5 com `unappliedPrepared = J`: por I6, J não é reconciliado como R1/R2; segue para o passo 2 |
+| 2 | Acrescentar `NotApplied(J+1 → J, epoch E+1)` + `FlushFileBuffers` | A7 com a linha J+1 sendo `NotApplied` de J: aceita (I4 admite `NotApplied` para o `Prepared` marcado em `unappliedPrepared`); segue para o passo 3 |
+| 3 | Âncora := `(J+1, hash_{J+1}, E+1, unappliedPrepared = null)` | A5 coerente; J encerrado como `NotApplied` |
+
+Antes do passo 1 a situação continua sendo A7 e o procedimento recomeça. Nenhum passo reescreve linhas existentes.
+O mesmo protocolo vale para o `Prepared` de uma restauração (`RestorePrepared`).
 
 A0–A9 são mutuamente exclusivos (âncora ausente: A1/A2/A3 conforme o journal; âncora presente: comparação de `seq` com
 J). A10 é verificado sobre o journal aceito em A5 ou A7, antes da reconciliação das ações; se violado, prevalece `Failed`.
@@ -171,6 +188,27 @@ Contrato:
 6. **Escritor travado:** a thread viva, mas bloqueada, para de atualizar o heartbeat (que só ela escreve). Heartbeat
    expirado com o mutex detido ⇒ o Recovery **não** escreve e mostra o estado; o usuário pode encerrar o Agent, o que
    abandona o mutex e permite a transferência.
+
+### 6.3. Falha da thread escritora no .NET (KGC-020)
+
+- No .NET, exceção não tratada em qualquer thread **encerra o processo**; "thread morta com processo vivo" só ocorre se
+  o código capturar a exceção no topo da thread. O contrato proíbe isso como forma de continuar: o topo da thread
+  escritora captura, grava diagnóstico em log separado (melhor esforço, nunca no journal) e chama
+  `Environment.FailFast`. O Agent inteiro termina, o sistema operacional marca o mutex como **abandonado** e o heartbeat
+  para — o Recovery vê um sinal inequívoco de queda.
+- **Nunca** liberar o mutex em `finally`, `using` ou `Dispose` nos caminhos de erro: isso faria uma queda parecer um
+  handoff limpo (`WAIT_OBJECT_0`). `ReleaseMutex` só existe no caminho de handoff limpo (§6.2 item 5), depois do registro
+  `Handoff`/`Restored`. `ReleaseMutex` chamado de outra thread lança exceção no .NET — usado como asserção de posse.
+- A thread escritora é uma `Thread` dedicada (não do pool, `IsBackground = false`), consome uma fila síncrona e não usa
+  `await` (continuações trocariam de thread e perderiam a posse).
+- O Recovery trata `AbandonedMutexException` (o .NET a lança, mas concede o mutex) como "escritor morreu" e reconcilia
+  pelas §§3–4 com um novo epoch.
+- **Supervisão** dentro do Agent: a thread principal observa o heartbeat da escritora e `Thread.IsAlive`. Escritora
+  travada além do prazo ⇒ sessão `Degraded`, nenhum pedido novo, aviso ao usuário. Não há abortar thread no .NET
+  moderno; a única transferência forçada é encerrar o Agent (com confirmação do usuário), o que abandona o mutex.
+- Testes exigidos (Fase 2, simulados com thread real e mutex nomeado): THR-FAILFAST (falha no topo ⇒ processo de teste
+  filho termina e o mutex aparece abandonado ao pai), THR-NORELEASE (nenhum caminho de erro libera o mutex),
+  JA-A7-P1/P2/P3 (queda após cada passo de §3.1).
 
 ## 7. Limites que o KGC não consegue garantir
 

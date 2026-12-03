@@ -1,7 +1,7 @@
 # CLAUDE.md — Regras permanentes do Kaguya Game Core (KGC)
 
 Este arquivo vale para qualquer sessão do Claude Code neste diretório. A especificação vigente é o
-"Kaguya Game Core — Plano mestre de engenharia e auditoria" **v1.1**, copiada em `docs/spec/` (SHA-256 registrado no
+"Kaguya Game Core — Plano mestre de engenharia e auditoria" **v1.2**, copiada em `docs/spec/` (SHA-256 registrado no
 resumo de cada revisão). Em caso de conflito, a especificação e as decisões do proprietário prevalecem; registrar o
 conflito em `docs/HYPOTHESES.md`.
 
@@ -35,7 +35,9 @@ conflito em `docs/HYPOTHESES.md`.
 
 ## Segurança (bloqueadores)
 
-- Nenhuma mutação real no Windows nas Fases 0–2. A partir da Fase 3, somente com autorização específica do
+- Nenhuma mutação real no Windows nas Fases 0–2. Na Fase 1 (diagnóstico), a plataforma só abre processos com
+  `PROCESS_QUERY_LIMITED_INFORMATION` e tokens com `TOKEN_QUERY`, e só chama APIs da allowlist somente leitura
+  verificada pelos testes de arquitetura. A partir da Fase 3, somente com autorização específica do
   proprietário, primeiro em VM e em processo descartável próprio.
 - Negação por padrão. Precedência: proteção do sistema > veto do usuário > perfil do jogo > regras globais > heurísticas.
 - Nomes de processo só podem **acrescentar** negações; autorização exige identidade verificada (PID + instante de

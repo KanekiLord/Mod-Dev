@@ -15,11 +15,18 @@ public sealed record ReviewManifest(
     IReadOnlyList<ManifestFile> Files,
     TestSummary TestSummary,
     TestReportsSection TestReports,
+    IReadOnlyList<EvidenceSource> EvidenceSources,
     IReadOnlyList<string> ExcludedCategories,
     IReadOnlyList<Exclusion> Exclusions,
     string Tool);
 
 public sealed record ManifestFile(string Path, long Size, string Sha256);
+
+/// <summary>
+/// Evidência como foi LIDA (antes da redação): tamanho e SHA-256 dos bytes brutos (KGC-016). Permite ao proprietário
+/// conferir que o conteúdo publicado deriva exatamente do arquivo local, sem expor o conteúdo bruto.
+/// </summary>
+public sealed record EvidenceSource(string Path, long RawSize, string RawSha256);
 
 /// <summary>
 /// Resumo de testes agregado somente depois de todos os relatórios validados (KGC-011). Status: PASS, FAIL ou
