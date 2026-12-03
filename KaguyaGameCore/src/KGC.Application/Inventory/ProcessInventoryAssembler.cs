@@ -11,7 +11,8 @@ public sealed record ProcessInventoryEntry(
     int ThreadCount,
     bool IsForeground,
     CpuTimes? CpuTimes,
-    MonotonicTimestamp ReadAt);
+    MonotonicTimestamp ReadAt,
+    ProcessMemory? Memory = null);
 
 /// <summary>Processo listado pela enumeração cuja identidade não pôde ser estabelecida (permanece somente leitura).</summary>
 public sealed record UnidentifiedProcess(int Pid, string ImageName, string Reason, int ErrorCode);
@@ -128,6 +129,7 @@ public sealed class ProcessInventoryAssembler(IProcessNativeReader reader, Proce
         var elevated = handle.IsElevated();
         var priority = handle.Priority();
         var throttling = handle.PowerThrottling();
+        var memory = handle.Memory();
         var cpu = handle.CpuTimes();
         var readAt = clock.GetMonotonic();
 
@@ -157,7 +159,7 @@ public sealed class ProcessInventoryAssembler(IProcessNativeReader reader, Proce
             category,
             raw.ParentPid);
 
-        return new ProcessInventoryEntry(snapshot, reason, raw.ThreadCount, foreground == raw.Pid, cpu.Ok ? cpu.Value : null, readAt);
+        return new ProcessInventoryEntry(snapshot, reason, raw.ThreadCount, foreground == raw.Pid, cpu.Ok ? cpu.Value : null, readAt, memory.Ok ? memory.Value : null);
     }
 
     private static string Describe(int code, string what) => code switch

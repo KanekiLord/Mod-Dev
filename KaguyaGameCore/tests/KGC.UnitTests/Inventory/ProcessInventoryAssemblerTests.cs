@@ -152,4 +152,20 @@ public sealed class ProcessInventoryAssemblerTests
         Assert.Equal("windows", snapshot.Source);
         Assert.Single(snapshot.Processes);
     }
+
+    [Fact]
+    public void Memoria_LidaPeloMesmoHandle_EFalhaViraNulo()
+    {
+        var reader = new FakeNativeReader();
+        reader.Add(new FakeNativeProcess { Pid = 100, Memory = new(300UL << 20, 120UL << 20) });
+        reader.Add(new FakeNativeProcess { Pid = 101, MemoryError = Win32Errors.AccessDenied });
+
+        var capture = Capture(reader);
+
+        Assert.Equal(new ProcessMemory(300UL << 20, 120UL << 20), Assert.Single(capture.Entries, e => e.Snapshot.Identity.Pid == 100).Memory);
+        var denied = Assert.Single(capture.Entries, e => e.Snapshot.Identity.Pid == 101);
+        Assert.Null(denied.Memory);
+        Assert.Equal(ProcessCategory.UserApplication, denied.Snapshot.VerifiedCategory); // atributo opcional não afeta a identidade
+        Assert.Equal(0, reader.OpenHandles);
+    }
 }

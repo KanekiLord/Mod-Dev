@@ -195,6 +195,14 @@ internal sealed class WindowsProcessQueryHandle(SafeKernelHandle handle, int pid
             : NativeResult.Failure<PowerThrottlingState>(Marshal.GetLastPInvokeError());
     }
 
+    public unsafe NativeResult<ProcessMemory> Memory()
+    {
+        var counters = new NativeMethods.ProcessMemoryCountersEx { Size = (uint)sizeof(NativeMethods.ProcessMemoryCountersEx) };
+        return NativeMethods.GetProcessMemoryInfo(handle, &counters, counters.Size)
+            ? NativeResult.Success(new ProcessMemory(counters.WorkingSetSize, counters.PrivateUsage))
+            : NativeResult.Failure<ProcessMemory>(Marshal.GetLastPInvokeError());
+    }
+
     public void Dispose() => handle.Dispose();
 }
 

@@ -22,10 +22,12 @@ public static class SystemMetrics
     public const string DiskQueueLength = @"\PhysicalDisk(*)\Current Disk Queue Length";
     public const string DiskIdleTime = @"\PhysicalDisk(*)\% Idle Time";
     public const string MemoryPagesInput = @"\Memory\Pages Input/sec";
+    public const string ProcessorPerformance = @"\Processor Information(_Total)\% Processor Performance";
+    public const string ProcessorFrequency = @"\Processor Information(_Total)\Processor Frequency";
 
     /// <summary>Contadores PDH (nomes em inglês, independentes do idioma do Windows via PdhAddEnglishCounter).</summary>
     public static IReadOnlyList<string> PdhCounters { get; } =
-        [ProcessorTime, DiskReadBytes, DiskWriteBytes, DiskSecPerTransfer, DiskQueueLength, DiskIdleTime, MemoryPagesInput];
+        [ProcessorTime, DiskReadBytes, DiskWriteBytes, DiskSecPerTransfer, DiskQueueLength, DiskIdleTime, MemoryPagesInput, ProcessorPerformance, ProcessorFrequency];
 
     public static IReadOnlyList<TelemetrySample> Memory(MemoryStatus status, MonotonicTimestamp at, DateTimeOffset utc, string source)
     {
@@ -43,11 +45,18 @@ public static class SystemMetrics
     public static TelemetrySample CpuTotal(MetricValue value, MonotonicTimestamp at, DateTimeOffset utc, string source) =>
         FromMetric(at, utc, source, "cpu.total", MetricUnit.Percent, value);
 
-    /// <summary>Mapeia contadores PDH: núcleos, discos físicos e paginação. Instância "_Total" de processador é ignorada.</summary>
+    /// <summary>
+    /// Mapeia contadores PDH: núcleos, discos físicos, paginação e frequência. Instância "_Total" de % Processor Time é
+    /// ignorada (o total vem de GetSystemTimes). "Processor Frequency" é a frequência NOMINAL; a efetiva é estimada como
+    /// nominal × % Processor Performance ÷ 100 e marcada <see cref="SampleQuality.Estimated"/>. O desempenho relativo é
+    /// publicado como razão (pode passar de 1 com turbo), não como percentual limitado a 100.
+    /// </summary>
     public static IReadOnlyList<TelemetrySample> FromCounters(IEnumerable<CounterReading> readings, MonotonicTimestamp at, DateTimeOffset utc, string source)
     {
         ArgumentNullException.ThrowIfNull(readings);
         var samples = new List<TelemetrySample>();
+        double? performance = null;
+        double? nominal = null;
         foreach (var r in readings.OrderBy(r => r.Counter, StringComparer.Ordinal).ThenBy(r => r.Instance, StringComparer.Ordinal))
         {
             var value = r.Value is { } v && double.IsFinite(v) ? v : (double?)null;
@@ -75,7 +84,21 @@ public static class SystemMetrics
                 case MemoryPagesInput:
                     samples.Add(Plain(at, utc, source, "memory.paging.pages-input", MetricUnit.CountPerSecond, value, problem));
                     break;
+                case ProcessorPerformance:
+                    performance = value;
+                    samples.Add(Plain(at, utc, source, "cpu.performance-ratio", MetricUnit.Ratio, value / 100d, problem));
+                    break;
+                case ProcessorFrequency:
+                    nominal = value;
+                    samples.Add(Plain(at, utc, source, "cpu.frequency.nominal", MetricUnit.Megahertz, value, problem));
+                    break;
             }
+        }
+
+        if (nominal is { } n && performance is { } p && n > 0 && p >= 0)
+        {
+            samples.Add(TelemetrySample.Create(at, utc, source, "cpu.frequency.effective", MetricUnit.Megahertz, SampleQuality.Estimated, n * p / 100d,
+                "estimada: nominal × % Processor Performance ÷ 100"));
         }
 
         return samples;

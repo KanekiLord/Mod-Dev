@@ -65,6 +65,10 @@ internal static unsafe partial class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool GetProcessInformation(SafeKernelHandle process, int informationClass, void* information, uint size);
 
+    [LibraryImport("kernel32.dll", EntryPoint = "K32GetProcessMemoryInfo", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool GetProcessMemoryInfo(SafeKernelHandle process, ProcessMemoryCountersEx* counters, uint size);
+
     [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool GetSystemTimes(out long idleTime, out long kernelTime, out long userTime);
@@ -163,6 +167,23 @@ internal static unsafe partial class NativeMethods
         public uint Version;
         public uint ControlMask;
         public uint StateMask;
+    }
+
+    /// <summary>PROCESS_MEMORY_COUNTERS_EX.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct ProcessMemoryCountersEx
+    {
+        public uint Size;
+        public uint PageFaultCount;
+        public nuint PeakWorkingSetSize;
+        public nuint WorkingSetSize;
+        public nuint QuotaPeakPagedPoolUsage;
+        public nuint QuotaPagedPoolUsage;
+        public nuint QuotaPeakNonPagedPoolUsage;
+        public nuint QuotaNonPagedPoolUsage;
+        public nuint PagefileUsage;
+        public nuint PeakPagefileUsage;
+        public nuint PrivateUsage;
     }
 
     [StructLayout(LayoutKind.Sequential)]

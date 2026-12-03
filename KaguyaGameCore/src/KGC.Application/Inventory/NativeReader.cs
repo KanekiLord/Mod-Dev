@@ -39,6 +39,9 @@ public readonly record struct CpuTimes(long KernelTicks, long UserTicks)
     public long Total => KernelTicks + UserTicks;
 }
 
+/// <summary>Memória do processo (GetProcessMemoryInfo): working set total e bytes privados (commit), em bytes.</summary>
+public readonly record struct ProcessMemory(ulong WorkingSetBytes, ulong PrivateBytes);
+
 /// <summary>Tempos acumulados do sistema (GetSystemTimes), em unidades de 100 ns. Kernel inclui ocioso.</summary>
 public readonly record struct SystemTimes(long IdleTicks, long KernelTicks, long UserTicks);
 
@@ -81,6 +84,8 @@ public interface IProcessQueryHandle : IDisposable
     NativeResult<PriorityClass> Priority();
 
     NativeResult<PowerThrottlingState> PowerThrottling();
+
+    NativeResult<ProcessMemory> Memory();
 }
 
 /// <summary>Inventário indisponível (por exemplo, a enumeração falhou ou a plataforma não é Windows).</summary>

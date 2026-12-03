@@ -79,4 +79,29 @@ public sealed class SystemMetricsTests
         Assert.Equal(SampleQuality.Unavailable, sample.Quality);
         Assert.Equal("contador do sistema regrediu", sample.QualityNote);
     }
+
+    [Fact]
+    public void Frequencia_NominalEEfetivaEstimada_TurboAcimaDe100NaoEhDescartado()
+    {
+        var samples = SystemMetrics.FromCounters(
+            [new(SystemMetrics.ProcessorFrequency, string.Empty, 2900, null), new(SystemMetrics.ProcessorPerformance, string.Empty, 140, null)], At, Utc, "teste");
+
+        Assert.Equal(MetricUnit.Megahertz, Find(samples, "cpu.frequency.nominal").Unit);
+        var ratio = Find(samples, "cpu.performance-ratio");
+        Assert.Equal(MetricUnit.Ratio, ratio.Unit);
+        Assert.Equal(1.4, ratio.Value!.Value, 6);
+        var effective = Find(samples, "cpu.frequency.effective");
+        Assert.Equal(SampleQuality.Estimated, effective.Quality);
+        Assert.Equal(4060, effective.Value!.Value, 6);
+    }
+
+    [Fact]
+    public void Frequencia_SemDesempenho_NaoEstimaEfetiva()
+    {
+        var samples = SystemMetrics.FromCounters(
+            [new(SystemMetrics.ProcessorFrequency, string.Empty, 2900, null), new(SystemMetrics.ProcessorPerformance, string.Empty, null, "sem dado")], At, Utc, "teste");
+
+        Assert.DoesNotContain(samples, s => s.Metric == "cpu.frequency.effective");
+        Assert.Equal(SampleQuality.Unavailable, Find(samples, "cpu.performance-ratio").Quality);
+    }
 }

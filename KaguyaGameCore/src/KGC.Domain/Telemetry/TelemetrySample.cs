@@ -21,6 +21,9 @@ public enum MetricUnit
     Watts,
     Count,
     CountPerSecond,
+
+    /// <summary>Razão adimensional (por exemplo, 1,0 = frequência nominal; pode passar de 1 com turbo).</summary>
+    Ratio,
     FramesPerSecond,
 }
 

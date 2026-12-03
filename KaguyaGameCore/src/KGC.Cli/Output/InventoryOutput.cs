@@ -1,5 +1,6 @@
 using System.Globalization;
 using KGC.Application.Inventory;
+using KGC.Application.Telemetry;
 
 namespace KGC.Cli.Output;
 
@@ -14,20 +15,21 @@ internal sealed record InventoryOutput(
     DateTimeOffset CapturedAtUtc,
     int CurrentSessionId,
     int LogicalProcessors,
+    int? CpuIntervalMs,
     IReadOnlyDictionary<string, int> CountByCategory,
     IReadOnlyList<InventoryProcessOutput> Processes,
     IReadOnlyList<InventoryUnidentifiedOutput> Unidentified,
     int ExitedDuringRead,
     IReadOnlyList<string> Notes)
 {
-    public static InventoryOutput From(ProcessInventoryCapture capture, string source, IReadOnlyList<PathRoot> roots)
+    public static InventoryOutput From(ProcessInventoryCapture capture, string source, IReadOnlyList<PathRoot> roots, IReadOnlyDictionary<int, MetricValue>? cpu = null, int? cpuIntervalMs = null)
     {
         ArgumentNullException.ThrowIfNull(capture);
         var processes = capture.Entries
             .OrderBy(e => e.Snapshot.VerifiedCategory)
             .ThenBy(e => e.Snapshot.ImageName, StringComparer.OrdinalIgnoreCase)
             .ThenBy(e => e.Snapshot.Identity.Pid)
-            .Select(e => InventoryProcessOutput.From(e, roots))
+            .Select(e => InventoryProcessOutput.From(e, roots, cpu is null ? null : cpu.TryGetValue(e.Snapshot.Identity.Pid, out var v) ? v : MetricValue.Unavailable("sem leitura")))
             .ToList();
         var counts = capture.Entries
             .GroupBy(e => e.Snapshot.VerifiedCategory.ToString())
@@ -38,7 +40,12 @@ internal sealed record InventoryOutput(
             "Inventário real somente leitura (PROCESS_QUERY_LIMITED_INFORMATION / TOKEN_QUERY). Nenhuma alteração foi feita.",
             "Classificação heurística da Fase 1: assinatura digital (Authenticode) não é verificada (ADR 0014).",
         };
-        return new InventoryOutput(1, source, false, capture.CapturedAtUtc, capture.CurrentSessionId, capture.LogicalProcessorCount, counts, processes,
+        if (cpu is null)
+        {
+            notes.Add("CPU por processo não medida (--cpu-interval-ms 0).");
+        }
+
+        return new InventoryOutput(1, source, false, capture.CapturedAtUtc, capture.CurrentSessionId, capture.LogicalProcessorCount, cpuIntervalMs, counts, processes,
             [.. capture.Unidentified.OrderBy(u => u.Pid).Select(u => new InventoryUnidentifiedOutput(u.Pid, u.ImageName, u.Reason, u.ErrorCode))],
             capture.ExitedDuringRead, notes);
     }
@@ -58,9 +65,14 @@ internal sealed record InventoryProcessOutput(
     string Category,
     string CategoryReason,
     int Threads,
-    bool Foreground)
+    bool Foreground,
+    double? CpuPercent,
+    string? CpuQuality,
+    string? CpuNote,
+    ulong? WorkingSetBytes,
+    ulong? PrivateBytes)
 {
-    public static InventoryProcessOutput From(ProcessInventoryEntry e, IReadOnlyList<PathRoot> roots)
+    public static InventoryProcessOutput From(ProcessInventoryEntry e, IReadOnlyList<PathRoot> roots, MetricValue? cpu)
     {
         var s = e.Snapshot;
         return new InventoryProcessOutput(
@@ -79,7 +91,12 @@ internal sealed record InventoryProcessOutput(
             s.VerifiedCategory.ToString(),
             e.CategoryReason,
             e.ThreadCount,
-            e.IsForeground);
+            e.IsForeground,
+            cpu?.Value,
+            cpu?.Quality.ToString(),
+            cpu?.Note,
+            e.Memory?.WorkingSetBytes,
+            e.Memory?.PrivateBytes);
     }
 }
 

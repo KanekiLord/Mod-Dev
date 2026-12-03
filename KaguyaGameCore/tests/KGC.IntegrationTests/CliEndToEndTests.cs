@@ -247,4 +247,15 @@ public sealed class CliEndToEndTests
         Assert.Equal(KgcCli.ExitUsage, code);
         Assert.Contains("--interval-ms", err, StringComparison.Ordinal);
     }
+
+    [Theory]
+    [InlineData("100")]
+    [InlineData("10001")]
+    public void Inventory_IntervaloDeCpuForaDaFaixa_EhErroDeUso(string value)
+    {
+        var (code, _, err) = Run("inventory", "--cpu-interval-ms", value);
+
+        Assert.Equal(KgcCli.ExitUsage, code);
+        Assert.Contains("--cpu-interval-ms", err, StringComparison.Ordinal);
+    }
 }

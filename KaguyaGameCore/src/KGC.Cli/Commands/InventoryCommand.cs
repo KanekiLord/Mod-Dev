@@ -1,5 +1,7 @@
 using System.CommandLine;
+using System.Globalization;
 using KGC.Application.Inventory;
+using KGC.Application.Telemetry;
 using KGC.Cli.Output;
 
 namespace KGC.Cli.Commands;
@@ -10,7 +12,19 @@ internal static class InventoryCommand
     public static Command Create(TextWriter stdout, TextWriter stderr)
     {
         var json = new Option<bool>("--json") { Description = "Saída em JSON (contrato estável, schemaVersion 1)." };
-        var command = new Command("inventory", "Inventário somente leitura dos processos visíveis, com identidade verificada e classificação.") { json };
+        var interval = new Option<int>("--cpu-interval-ms")
+        {
+            Description = "Intervalo entre duas capturas para medir CPU por processo (0 desativa; 250 a 10000 ms).",
+            DefaultValueFactory = _ => 1000,
+        };
+        interval.Validators.Add(r =>
+        {
+            if (r.GetValueOrDefault<int>() is not 0 and (< 250 or > 10_000))
+            {
+                r.AddError("--cpu-interval-ms deve ser 0 ou estar entre 250 e 10000.");
+            }
+        });
+        var command = new Command("inventory", "Inventário somente leitura dos processos visíveis, com identidade verificada e classificação.") { json, interval };
         command.SetAction(parseResult =>
         {
             if (!OperatingSystem.IsWindows())
@@ -23,7 +37,18 @@ internal static class InventoryCommand
             try
             {
                 var diagnostics = WindowsDiagnostics.Create();
-                output = InventoryOutput.From(diagnostics.Assembler.Capture(), WindowsDiagnostics.Source, diagnostics.Roots);
+                var ms = parseResult.GetValue(interval);
+                var first = diagnostics.Assembler.Capture();
+                if (ms == 0)
+                {
+                    output = InventoryOutput.From(first, WindowsDiagnostics.Source, diagnostics.Roots);
+                }
+                else
+                {
+                    Thread.Sleep(ms);
+                    var second = diagnostics.Assembler.Capture();
+                    output = InventoryOutput.From(second, WindowsDiagnostics.Source, diagnostics.Roots, ProcessCpuUsage.Compute(first, second), ms);
+                }
             }
             catch (InventoryUnavailableException ex)
             {
@@ -51,11 +76,13 @@ internal static class InventoryCommand
         w.WriteLine($"Sessão atual: {o.CurrentSessionId} | processadores lógicos: {o.LogicalProcessors}");
         w.WriteLine($"Por categoria: {string.Join(", ", o.CountByCategory.Select(kv => $"{kv.Key}={kv.Value}"))}");
         w.WriteLine();
-        w.WriteLine($"{"PID",7}  {"Categoria",-15} {"Prioridade",-12} {"Elev.",-5} {"1º pl.",-6} Nome / caminho");
+        w.WriteLine($"{"PID",7}  {"Categoria",-15} {"Prioridade",-12} {"Elev.",-5} {"1º pl.",-6} {"CPU %",7} {"WS MiB",8} Nome / caminho");
         foreach (var p in o.Processes)
         {
             var elevated = p.Elevated switch { true => "sim", false => "não", null => "?" };
-            w.WriteLine($"{p.Pid,7}  {p.Category,-15} {p.Priority ?? "?",-12} {elevated,-5} {(p.Foreground ? "sim" : string.Empty),-6} {p.Name}  {p.Path ?? "(caminho inacessível)"}");
+            var cpu = p.CpuPercent is { } c ? c.ToString("0.0", CultureInfo.InvariantCulture) : "N/D";
+            var ws = p.WorkingSetBytes is { } b ? (b / 1048576d).ToString("0", CultureInfo.InvariantCulture) : "N/D";
+            w.WriteLine($"{p.Pid,7}  {p.Category,-15} {p.Priority ?? "?",-12} {elevated,-5} {(p.Foreground ? "sim" : string.Empty),-6} {cpu,7} {ws,8} {p.Name}  {p.Path ?? "(caminho inacessível)"}");
         }
 
         if (o.Unidentified.Count > 0)

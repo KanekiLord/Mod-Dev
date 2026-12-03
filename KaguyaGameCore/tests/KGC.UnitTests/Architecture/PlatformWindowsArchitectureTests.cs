@@ -36,6 +36,7 @@ public sealed class PlatformWindowsArchitectureTests
         "kernel32.dll!GetSystemTimes",
         "kernel32.dll!GlobalMemoryStatusEx",
         "kernel32.dll!K32GetPerformanceInfo",
+        "kernel32.dll!K32GetProcessMemoryInfo",
         "kernel32.dll!OpenProcess",
         "kernel32.dll!Process32FirstW",
         "kernel32.dll!Process32NextW",
@@ -167,6 +168,7 @@ public sealed class PlatformWindowsArchitectureTests
 #pragma warning disable CA1416
         Assert.Equal(568, Unsafe.SizeOf<NativeMethods.ProcessEntry32W>());
         Assert.Equal(64, Unsafe.SizeOf<NativeMethods.MemoryStatusEx>());
+        Assert.Equal(80, Unsafe.SizeOf<NativeMethods.ProcessMemoryCountersEx>());
         Assert.Equal(104, Unsafe.SizeOf<NativeMethods.PerformanceInformation>());
         Assert.Equal(12, Unsafe.SizeOf<NativeMethods.ProcessPowerThrottlingState>());
         Assert.Equal(16, Unsafe.SizeOf<NativeMethods.PdhFmtCounterValue>());

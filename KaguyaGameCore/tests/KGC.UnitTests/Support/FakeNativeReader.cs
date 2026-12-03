@@ -31,6 +31,10 @@ internal sealed record FakeNativeProcess
 
     public CpuTimes Cpu { get; init; } = new(1_000_000, 2_000_000);
 
+    public ProcessMemory Memory { get; init; } = new(200UL << 20, 150UL << 20);
+
+    public int MemoryError { get; init; }
+
     public int OpenError { get; init; }
 
     public int CreationError { get; init; }
@@ -112,6 +116,8 @@ internal sealed class FakeNativeReader : IProcessNativeReader
         public NativeResult<PriorityClass> Priority() => Read(p.PriorityError, p.Priority);
 
         public NativeResult<PowerThrottlingState> PowerThrottling() => Read(p.ThrottlingError, p.Throttling);
+
+        public NativeResult<ProcessMemory> Memory() => Read(p.MemoryError, p.Memory);
 
         public void Dispose() => owner.OpenHandles--;
 
